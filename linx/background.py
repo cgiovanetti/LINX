@@ -128,6 +128,10 @@ class BackgroundModel(eqx.Module):
             Energy density of one species of neutrinos in MeV^4 at each point in time.
         rho_extra_vec : array_like
             Energy density in MeV^4 of extra species at each point in time.
+        mu_nue_vec : array_like
+            Chemical potential of electron neutrinos in MeV
+        mu_numt_vec : array_like
+            Chemical potential of muon and tau neutrinos in MeV.
         """
         print('`\\         /´  ||||        ||||  |||||     ||||  ||||   ||||')
         print(' /\\_______/\\   ||||        ||||  |||||||   ||||   |||| ||||') 
@@ -139,15 +143,21 @@ class BackgroundModel(eqx.Module):
 
         print('Compiling thermodynamics model...')
 
+
+
         lna_init = 0. 
         T_EM_init = T_start
-        T_nu_init = T_EM_init 
+        T_nue_init = T_EM_init 
+        T_numt_init = T_EM_init
+
+        mu_nue_init = 0.
+        mu_numt_init = 0.
 
         rho_extra_init = (7/8) * (4/11)**(4/3) * (
             thermo.rho_massless_BE(T_EM_init, 0., 2)
         ) * Delt_Neff_init
 
-        Y0 = (lna_init, T_EM_init, T_nu_init)
+        Y0 = (lna_init, T_EM_init, T_nue_init, T_numt_init, mu_nue_init, mu_numt_init)
 
         # use parametric form to estimate correct start
         # time given T_start, assuming T ~ t^(-1/2) and
@@ -174,11 +184,18 @@ class BackgroundModel(eqx.Module):
             jnp.log(sol.ts[0]), jnp.log(sol.ts[-1]), self.n_out
             ))
         t_vec = t_vec.at[0].set(sol.ts[0]).at[-1].set(sol.ts[-1])
-        lna_vec, T_EM_vec, T_nu_vec = jax.vmap(sol.evaluate)(t_vec)
+        (
+            lna_vec, T_EM_vec, T_nue_vec, T_numt_vec, mu_nue_vec, mu_numt_vec
+        ) = jax.vmap(sol.evaluate)(t_vec)
 
         a_vec = jnp.exp(lna_vec)
         rho_g_vec = rho_massless_BE_v(T_EM_vec, 0., 2)
-        rho_nu_vec = rho_massless_FD_v(T_nu_vec, 0., 2)
+        # Energy density per neutrino species, averaged over nu_e, nu_mu and
+        # nu_tau, so that 3 * rho_nu_vec is the total neutrino energy density.
+        rho_nu_vec = (
+            jax.vmap(thermo.rho_nue_std)(T_nue_vec, mu_nue_vec)
+            + jax.vmap(thermo.rho_numt_std)(T_numt_vec, mu_numt_vec)
+        ) / 3
         
         # Trivial relation between rho_extra and a. 
         rho_extra_vec = rho_extra_init * (jnp.exp(lna_init)**4 / a_vec**4)
@@ -201,7 +218,7 @@ class BackgroundModel(eqx.Module):
 
         return (
             t_vec, a_vec, rho_g_vec, rho_nu_vec, 
-            rho_extra_vec, P_extra_vec, Neff_vec
+            rho_extra_vec, P_extra_vec, Neff_vec, T_nue_vec, T_numt_vec, mu_nue_vec, mu_numt_vec
         )
     
     @eqx.filter_jit
@@ -221,24 +238,29 @@ class BackgroundModel(eqx.Module):
         -------
         The time derivative of the quantities specified in `Y`. 
         """
+        
 
-        lna, T_g, T_nu = Y
+        lna, T_g, T_nue, T_numt, mu_nue, mu_numt = Y
         lna_init, rho_extra_init, me = args
 
         rho_EM = thermo.rho_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
         rho_plus_p_EM = thermo.rho_plus_p_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
         drho_EM_dT_g = thermo.drho_EM_dT_g_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
 
-        rho_nu = 3*thermo.rho_nue_std(T_nu)
-        rho_plus_p_nu = (4/3) * rho_nu
-        drho_nu_dT_nu = 3*thermo.drho_nue_dT_nue_std(T_nu)
+        #rho_nu = 3*thermo.rho_nue_std(T_nu, mu_nue)
+
+        rho_nue = thermo.rho_nue_std(T_nue, mu_nue)
+        rho_numt = thermo.rho_numt_std(T_numt, mu_numt)
+
+        rho_plus_p_nu = (4/3) * (rho_nue + rho_numt)
+        drho_nu_dT_nu = 3*thermo.drho_nue_dT_nue_std(T_nue, mu_nue)
 
         rho_extra = rho_extra_init * jnp.exp(lna_init)**4 / jnp.exp(lna)**4 
 
-        H = thermo.Hubble(rho_EM + rho_nu + rho_extra)
+        H = thermo.Hubble(rho_EM + rho_nue + rho_numt + rho_extra)
 
         C_rho_nue, C_rho_numu, C_n_nue, C_n_numu = thermo.collision_terms_std(
-            T_g, T_nu, T_nu, me=me, decoupled=self.decoupled, use_FD=self.use_FD, collision_me=self.collision_me
+            T_g, T_nue, T_numt, me, mu_nue, mu_numt, decoupled=self.decoupled, use_FD=self.use_FD, collision_me=self.collision_me
         )
 
         drho_EM_dt = -3 * H * rho_plus_p_EM - C_rho_nue - 2*C_rho_numu
@@ -247,16 +269,23 @@ class BackgroundModel(eqx.Module):
         dT_g_dt = drho_EM_dt / drho_EM_dT_g
         dT_nu_dt = drho_nu_dt / drho_nu_dT_nu
 
-        #P_e = thermo.rho_nue_std(T_g, me=me) / 3
-        #dndt_e = C_n_nue(T_g, T_nu, T_nu, me=me, decoupled=self.decoupled, use_FD=self.use_FD, collision_me=self.collision_me)
-        
-        #dmue_dt = -(-3.* H *( (thermo.rho_nue_std+P_e) * thermo.dn_nue_dT_nue_std - thermo.n_nue_std * thermo.drho_nue_dT_nue_std) + thermo.dn_nue_dT_nue_std * thermo.drho_nue_dT_nue_std - thermo.drho_nue_dT_nue_std * dndt_e )/(thermo.dn_nue_dmu_nue_std * thermo.drho_nue_dT_nue_std - thermo.dn_nue_dT_nue_std * thermo.drho_nue_dmu_nue_std)
-        
-        
-        #P_mu = thermo.rho_numt_std(T_nu, me=me) / 3
-        #dndt_mu = C_n_numu(T_g, T_nu, T_nu, me=me, decoupled=self.decoupled, use_FD=self.use_FD, collision_me=self.collision_me)
+        P_e = thermo.rho_nue_std(T_nue, mu_nue) / 3
+        P_mu = thermo.rho_numt_std(T_numt, mu_numt) / 3
 
-        #dmunu_dt = -(-3.*H*( (thermo.rho_numt_std+P_mu)* thermo.dn_numt_dT_numt_std - thermo.n_numt.std * thermo.drho_numt_dT_numt_std) + thermo.dn_numt_dT_numt_std * thermo.drho_numt_dT_numt_std - thermo.drho_numt_dT_numt_std * dndt_mu )/(thermo.dn_numt_dmu_numt_std * thermo.drho_numt_dT_numt_std - thermo.dn_numt_dT_numt_std * thermo.drho_numt_dmu_numt_std)
 
-        return H, dT_g_dt, dT_nu_dt 
-        #return H, dT_g_dt, dT_nu_dt, dmue_dt, dmunu_dt
+        n_e = thermo.n_nue_std(T_nue, mu_nue)
+        n_mu = thermo.n_numt_std(T_numt, mu_numt)
+
+        C_rho_numt_tot = 2*C_rho_numu
+        C_n_numt_tot   = 2*C_n_numu
+
+        dTnue_dt = (-3.*H*( (thermo.rho_nue_std(T_nue, mu_nue)+P_e)*thermo.dn_nue_dmu_nue_std(T_nue, mu_nue) - n_e*thermo.drho_nue_dmu_nue_std(T_nue, mu_nue)) + thermo.dn_nue_dmu_nue_std(T_nue, mu_nue)* C_rho_nue - thermo.drho_nue_dmu_nue_std(T_nue, mu_nue)*C_n_nue)/(thermo.dn_nue_dmu_nue_std(T_nue, mu_nue) * thermo.drho_nue_dT_nue_std(T_nue, mu_nue) - thermo.dn_nue_dT_nue_std(T_nue, mu_nue) * thermo.drho_nue_dmu_nue_std(T_nue, mu_nue))
+
+        dTnumu_dt = (-3.*H*( (thermo.rho_numt_std(T_numt, mu_numt)+P_mu)*thermo.dn_numt_dmu_numt_std(T_numt, mu_numt) - n_mu*thermo.drho_numt_dmu_numt_std(T_numt, mu_numt)) + thermo.dn_numt_dmu_numt_std(T_numt, mu_numt)*C_rho_numt_tot - thermo.drho_numt_dmu_numt_std(T_numt, mu_numt)*C_n_numt_tot)/(thermo.dn_numt_dmu_numt_std(T_numt, mu_numt) * thermo.drho_numt_dT_numt_std(T_numt, mu_numt) - thermo.dn_numt_dT_numt_std(T_numt, mu_numt) * thermo.drho_numt_dmu_numt_std(T_numt, mu_numt))
+
+        dmue_dt = -(-3.* H *( (thermo.rho_nue_std(T_nue, mu_nue)+P_e) * thermo.dn_nue_dT_nue_std(T_nue, mu_nue) - thermo.n_nue_std(T_nue, mu_nue) * thermo.drho_nue_dT_nue_std(T_nue, mu_nue)) + thermo.dn_nue_dT_nue_std(T_nue, mu_nue) * C_rho_nue - thermo.drho_nue_dT_nue_std(T_nue, mu_nue) * C_n_nue)/(thermo.dn_nue_dmu_nue_std(T_nue, mu_nue) * thermo.drho_nue_dT_nue_std(T_nue, mu_nue) - thermo.dn_nue_dT_nue_std(T_nue, mu_nue) * thermo.drho_nue_dmu_nue_std(T_nue, mu_nue))
+        
+        dmunu_dt = -(-3.*H*( (thermo.rho_numt_std(T_numt, mu_numt)+P_mu)* thermo.dn_numt_dT_numt_std(T_numt, mu_numt) - thermo.n_numt_std(T_numt, mu_numt) * thermo.drho_numt_dT_numt_std(T_numt, mu_numt)) + thermo.dn_numt_dT_numt_std(T_numt, mu_numt) * C_rho_numt_tot - thermo.drho_numt_dT_numt_std(T_numt, mu_numt) * C_n_numt_tot )/(thermo.dn_numt_dmu_numt_std(T_numt, mu_numt) * thermo.drho_numt_dT_numt_std(T_numt, mu_numt) - thermo.dn_numt_dT_numt_std(T_numt, mu_numt) * thermo.drho_numt_dmu_numt_std(T_numt, mu_numt))
+
+        
+        return H, dT_g_dt, dTnue_dt, dTnumu_dt, dmue_dt, dmunu_dt
