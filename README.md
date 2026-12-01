@@ -11,25 +11,17 @@ LINX<!-- omit from toc -->
 
 Light Isotope Nucleosynthesis with JAX (LINX) is a fast, differentiable, extensible code that can be used to predict primordial light element abundances during Big Bang Nucleosynthesis (BBN).  LINX is written in python using JAX, and is readable, accessible, and well-documented.  Full documentation is available at [https://linx.readthedocs.io/en/latest/](https://linx.readthedocs.io/en/latest/).
 
-## Contents<!-- omit from toc -->
-
-- [Installation](#installation)
-- [Repository structure](#repository-structure)
-- [Issues](#issues)
-- [Citation](#citation)
-- [References](#references)
-</center>
 
 ## Installation
-It is strongly recommended that you create a clean conda environment with the latest python. All of the requirements are included in `requirements.txt`.  In summary, run
+LINX is pip installable!  We recommend installing in a conda environment, preferably a clean one.  Just run It is strongly recommended that you create a clean conda environment with the latest python. All of the requirements are included in `requirements.txt`.  In summary, run
 ```
-conda create --name linx
+conda create --name linx python
 conda activate linx
-pip install -r requirements.txt
+pip install linx-bbn
 ```
-(Include `path/to/requirements.txt` if you're in a different directory.)  This will install the minimum set of dependencies, with the latest versions of your packages available with your selected python version.
+This will install the minimum set of dependencies, with the latest versions of your packages available with your selected python version.
 
-If you are running with python <= 3.10, or if you are willing to tolerate old JAX versions for **2x faster runtimes**, instead run 
+If you are running with python <= 3.10, or if you are willing to tolerate old JAX versions for **2x faster runtimes**, instead clone the repo and run 
 
 ```
 conda create --name linx
@@ -37,6 +29,7 @@ conda activate linx
 pip install -r requirements-fast.txt
 python -m pip install --no-deps interpax==0.3.1
 ```
+You can also make an editable pip install by cloning the repo and running `pip install -e .` once inside the repo.
 
 Finally, `requirements-other.txt` provides all auxiliary packages needed to run all notebooks and analyses in this repo.
 
