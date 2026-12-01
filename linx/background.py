@@ -100,7 +100,7 @@ class BackgroundModel(eqx.Module):
 
     @eqx.filter_jit
     def __call__(
-        self, Delt_Neff_init, T_start=const.T_start, 
+        self, Delt_Neff_init=0., T_start=const.T_start, 
         T_end=const.T_end,  me=const.me, rtol=1e-8, atol=1e-10,
         solver=Tsit5(),
     ): 
@@ -108,8 +108,9 @@ class BackgroundModel(eqx.Module):
 
         Parameters
         ----------
-        Delt_Neff_init : float
+        Delt_Neff_init : float, optional
             Initial :math:`\\Delta N_\\mathrm{eff}`.  Can be positive or negative.  
+            Default is 0 (no extra radiation).
         T_EM_init : float, optional
             Initial EM (and neutrino) temperature. Default is `const.T_start`. 
         T_EM_end : float, optional
