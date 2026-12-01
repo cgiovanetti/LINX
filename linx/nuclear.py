@@ -50,7 +50,7 @@ class NuclearRates(eqx.Module):
     bkwrd_reaction_by_particle : dict
 
     def __init__(
-        self, reactions=None, nuclear_net=None, interp_type='linear',
+        self, reactions=None, nuclear_net='key_recommended', interp_type='linear',
         max_i_species=None
     ):
         """
@@ -60,8 +60,9 @@ class NuclearRates(eqx.Module):
         ----------
         reactions : list of Reaction
             Reactions to be considered in the nuclear net. 
-        nuclear_net : str
-            Used for fixed networks, choices are: 
+        nuclear_net : str, optional
+            Used for fixed networks (ignored if `reactions` is specified).
+            Defaults to 'key_recommended'.  Choices are: 
             'np_only': Only n <-> p rates will be used. 
             'key_recommended': Recommended small reaction network (see arxiv.org:2604.16600)
             'key_PRIMAT_2018': PRIMAT 2018 small network rates, also used 
