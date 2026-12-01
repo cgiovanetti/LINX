@@ -57,15 +57,25 @@ class AbundanceModel(eqx.Module):
     throw : bool
     adjoint : type = eqx.field(static=True)
 
-    def __init__(self, nuclear_net, weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint):
+    def __init__(self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint):
         """
         Initialize the AbundanceModel with nuclear and weak rate networks.
 
         Parameters
         ----------
-        nuclear_net : NuclearRates
+        nuclear_net : NuclearRates or str, optional
             Nuclear reaction network to be used for BBN calculations. This
-            defines which nuclear reactions are included in the evolution.
+            defines which nuclear reactions are included in the evolution.  
+            Either linx.nuclear.NuclearRates instance, or one of the following:
+            'np_only': Only n <-> p rates will be used. 
+            'key_recommended': Recommended small reaction network (see arxiv:2604.16600)
+            'key_PRIMAT_2018': PRIMAT 2018 small network rates, also used 
+            by PRyMordial. 
+            'key_YOF': YOF small network rates, also used by PRyMordial.
+            'key_PRIMAT_2023': PRIMAT 2022 rates.
+            'key_PArthENoPE': PArthENoPE rates. 
+            'full_PRIMAT_2022': PRIMAT 2022 full network rates (unverified). 
+            Defaults to 'key_recommended'.
         weak_rates : WeakRates, optional
             Weak interaction rates for neutron-proton interconversion.
             Defaults to standard WeakRates instance.
@@ -83,6 +93,9 @@ class AbundanceModel(eqx.Module):
         nuclear species considered in the LINX package (n, p, d, t, He3, He4,
         Li6, Li7, Li8, Be7, He6, B8).
         """
+
+        if isinstance(nuclear_net, str):
+            nuclear_net = nucl.NuclearRates(nuclear_net=nuclear_net)
 
         self.nuclear_net = nuclear_net
         self.weak_rates = weak_rates
