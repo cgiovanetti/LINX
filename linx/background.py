@@ -40,6 +40,9 @@ class BackgroundModel(eqx.Module):
     throw : bool, optional
         Whether to raise exceptions on solver failure. Default is `True`.
         Set to `False` for parameter scans where some combinations may fail.
+    adjoint : diffrax adjoint, optional
+        Adjoint used to differentiate the solve. Default is
+        `diffrax.RecursiveCheckpointAdjoint` (reverse mode).
     """
 
     decoupled : bool
@@ -50,8 +53,9 @@ class BackgroundModel(eqx.Module):
     max_steps : int
     n_out : int
     throw : bool
+    adjoint : type = eqx.field(static=True)
 
-    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512): 
+    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint): 
 
         """
         Initialize the BackgroundModel with thermodynamic options.
@@ -78,6 +82,10 @@ class BackgroundModel(eqx.Module):
         throw : bool, optional
             If True, raise exceptions on solver failure. Default is True.
             Set to False for parameter scans where some combinations may fail.
+        adjoint : diffrax adjoint, optional
+            Adjoint used to differentiate through solve objects.  Default is
+            `diffrax.RecursiveCheckpointAdjoint` (for `jax.grad`); pass 
+            `diffrax.ForwardMode` for forward mode (`jax.jvp`, `jax.jacfwd`).
         """
 
         self.decoupled = decoupled
@@ -88,6 +96,7 @@ class BackgroundModel(eqx.Module):
         self.max_steps = max_steps
         self.n_out = n_out
         self.throw = throw
+        self.adjoint = adjoint
 
     @eqx.filter_jit
     def __call__(
@@ -165,7 +174,8 @@ class BackgroundModel(eqx.Module):
                 rtol=rtol, atol=atol
             ), 
             max_steps=self.max_steps,
-            throw=self.throw
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
 
         

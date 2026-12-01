@@ -4,7 +4,7 @@ sys.path.append('..')
 
 import jax.numpy as jnp
 import equinox as eqx
-from diffrax import diffeqsolve, ODETerm, Tsit5, Kvaerno3, PIDController, SaveAt
+from diffrax import diffeqsolve, ODETerm, Tsit5, Kvaerno3, PIDController, SaveAt, RecursiveCheckpointAdjoint
 import interpax
 
 import linx.nuclear as nucl
@@ -42,6 +42,8 @@ class AbundanceModel(eqx.Module):
         Binding energy of each species.
     throw : bool
         Whether to raise exceptions on solver failure.
+    adjoint : diffrax adjoint
+        Adjoint used to differentiate solves.
     """
     nuclear_net : nucl.NuclearRates
     weak_rates : wr.WeakRates
@@ -53,8 +55,9 @@ class AbundanceModel(eqx.Module):
     species_spin : list
     species_binding_energy : list
     throw : bool
+    adjoint : type = eqx.field(static=True)
 
-    def __init__(self, nuclear_net, weak_rates=wr.WeakRates(), throw=True):
+    def __init__(self, nuclear_net, weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint):
         """
         Initialize the AbundanceModel with nuclear and weak rate networks.
 
@@ -69,7 +72,10 @@ class AbundanceModel(eqx.Module):
         throw : bool, optional
             If True, raise exceptions on solver failure. Default is True.
             Set to False for parameter scans where some combinations may fail.
-
+        adjoint : diffrax adjoint, optional
+            Adjoint used to differentiate through solve objects.  Default is
+            `diffrax.RecursiveCheckpointAdjoint` (for `jax.grad`); pass 
+            `diffrax.ForwardMode` for forward mode (`jax.jvp`, `jax.jacfwd`).
         Notes
         -----
         This constructor initializes the species dictionary, atomic properties
@@ -81,6 +87,7 @@ class AbundanceModel(eqx.Module):
         self.nuclear_net = nuclear_net
         self.weak_rates = weak_rates
         self.throw = throw
+        self.adjoint = adjoint
 
         self.species_dict = {
             0:'n', 1:'p', 2:'d', 3:'t', 4:'He3', 5:'a', 6:'Li7', 7:'Be7', 
@@ -326,7 +333,8 @@ class AbundanceModel(eqx.Module):
                 rtol=rtol, atol=atol,
             ),
             max_steps=max_steps,
-            throw=self.throw
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
 
         if save_history: 
@@ -402,7 +410,8 @@ class AbundanceModel(eqx.Module):
             dt0=None, max_steps=4096,
             saveat=SaveAt(ts=rho_tot_vec),
             stepsize_controller=PIDController(rtol=1e-8, atol=1e-10),
-            throw=self.throw
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
 
         return sol_t.ys
@@ -476,7 +485,8 @@ class AbundanceModel(eqx.Module):
             y0=0., dt0=None, max_steps=4096,
             saveat=SaveAt(ts=rho_tot_vec),
             stepsize_controller=PIDController(rtol=1e-8, atol=1e-10),
-            throw=self.throw
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
 
         a_fin = const.T0CMB / T_g_vec[-1] 
