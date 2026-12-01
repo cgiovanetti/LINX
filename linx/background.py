@@ -4,7 +4,7 @@ from jax import vmap
 
 import equinox as eqx
 
-from diffrax import diffeqsolve, ODETerm, Tsit5, PIDController, SaveAt, Event
+from diffrax import diffeqsolve, ODETerm, Tsit5, PIDController, SaveAt, Event, RecursiveCheckpointAdjoint
 
 import linx.thermo as thermo
 import linx.const as const 
@@ -40,7 +40,7 @@ class BackgroundModel(eqx.Module):
     throw : bool, optional
         Whether to raise exceptions on solver failure. Default is `True`.
         Set to `False` for parameter scans where some combinations may fail.
-    adjoint : diffrax adjoint, optional
+    adjoint : diffrax adjoint object, optional
         Adjoint used to differentiate the solve. Default is
         `diffrax.RecursiveCheckpointAdjoint` (reverse mode).
     """

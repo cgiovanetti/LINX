@@ -229,6 +229,7 @@ def _Li_series(n, z):
         ) 
     )
 
+@partial(jax.custom_jvp, nondiff_argnums=(0,))
 def Li(n, z):
     """
     Polylogarithm of order n and argument z (real part).

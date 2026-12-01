@@ -72,7 +72,7 @@ class AbundanceModel(eqx.Module):
         throw : bool, optional
             If True, raise exceptions on solver failure. Default is True.
             Set to False for parameter scans where some combinations may fail.
-        adjoint : diffrax adjoint, optional
+        adjoint : diffrax adjoint object, optional
             Adjoint used to differentiate through solve objects.  Default is
             `diffrax.RecursiveCheckpointAdjoint` (for `jax.grad`); pass 
             `diffrax.ForwardMode` for forward mode (`jax.jvp`, `jax.jacfwd`).
