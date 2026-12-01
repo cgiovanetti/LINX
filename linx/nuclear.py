@@ -63,7 +63,7 @@ class NuclearRates(eqx.Module):
         nuclear_net : str
             Used for fixed networks, choices are: 
             'np_only': Only n <-> p rates will be used. 
-            'key_recommended': Recommended small reaction network (PRIMAT2023 + new npdg)
+            'key_recommended': Recommended small reaction network (see arxiv.org:2604.16600)
             'key_PRIMAT_2018': PRIMAT 2018 small network rates, also used 
             by PRyMordial. 
             'key_YOF': YOF small network rates, also used by 
