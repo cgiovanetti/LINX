@@ -13,7 +13,7 @@ Light Isotope Nucleosynthesis with JAX (LINX) is a fast, differentiable, extensi
 
 
 ## Installation
-LINX is pip installable!  We recommend installing in a conda environment, preferably a clean one.  Just run It is strongly recommended that you create a clean conda environment with the latest python. All of the requirements are included in `requirements.txt`.  In summary, run
+LINX is pip installable!  We recommend installing in a conda environment, preferably a clean one.  Just run 
 ```
 conda create --name linx python
 conda activate linx
