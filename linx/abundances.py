@@ -66,9 +66,9 @@ class AbundanceModel(eqx.Module):
         nuclear_net : NuclearRates or str, optional
             Nuclear reaction network to be used for BBN calculations. This
             defines which nuclear reactions are included in the evolution.  
-            Either linx.nuclear.NuclearRates(), or one of the following:
+            Either linx.nuclear.NuclearRates instance, or one of the following:
             'np_only': Only n <-> p rates will be used. 
-            'key_recommended': Recommended small reaction network (see arxiv.org:2604.16600)
+            'key_recommended': Recommended small reaction network (see arxiv:2604.16600)
             'key_PRIMAT_2018': PRIMAT 2018 small network rates, also used 
             by PRyMordial. 
             'key_YOF': YOF small network rates, also used by PRyMordial.
