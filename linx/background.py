@@ -1,3 +1,5 @@
+import warnings
+
 import jax
 import jax.numpy as jnp
 from jax import vmap
@@ -37,6 +39,12 @@ class BackgroundModel(eqx.Module):
         Number of points log-spaced on interpolation grid of thermodynamics solution.  
         Default is 512.  It is recommended you raise this to 1024 or more if you need
         LINX gradients.
+    rtol : float, optional
+        Relative tolerance of the background solver. Default is `1e-8`.
+    atol : float, optional
+        Absolute tolerance of the background solver. Default is `1e-10`.
+    solver : Diffrax ODE solver, optional
+        The Diffrax ODE solver to use. Default is the Tsitouras' 5/4 solver.    
     throw : bool, optional
         Whether to raise exceptions on solver failure. Default is `True`.
         Set to `False` for parameter scans where some combinations may fail.
@@ -52,10 +60,13 @@ class BackgroundModel(eqx.Module):
     NLO : bool
     max_steps : int
     n_out : int
+    rtol : float
+    atol : float
+    solver : "diffrax.AbstractSolver"
     throw : bool
     adjoint : type = eqx.field(static=True)
 
-    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint): 
+    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint, rtol=1e-8, atol=1e-10, solver=Tsit5()):
 
         """
         Initialize the BackgroundModel with thermodynamic options.
@@ -79,6 +90,13 @@ class BackgroundModel(eqx.Module):
             Number of log-spaced points on interpolation grid of thermodynamics solution.  
             Default is 512.  It is recommended you raise this to 1024 or more if you need
             LINX gradients.
+        rtol : float, optional
+            Relative tolerance of the background solver. Default is `1e-8`.
+        atol : float, optional
+            Absolute tolerance of the background solver. Default is `1e-10`.
+        solver : Diffrax ODE solver, optional
+            The Diffrax ODE solver to use. A stiff solver is recommended. 
+            Default is the Tsitouras' 5/4 solver. 
         throw : bool, optional
             If True, raise exceptions on solver failure. Default is True.
             Set to False for parameter scans where some combinations may fail.
@@ -95,14 +113,17 @@ class BackgroundModel(eqx.Module):
         self.NLO = NLO
         self.max_steps = max_steps
         self.n_out = n_out
+        self.rtol = rtol
+        self.atol = atol
+        self.solver = solver
         self.throw = throw
         self.adjoint = adjoint
 
     @eqx.filter_jit
     def __call__(
         self, Delt_Neff_init=0., T_start=const.T_start, 
-        T_end=const.T_end,  me=const.me, rtol=1e-8, atol=1e-10,
-        solver=Tsit5(),
+        T_end=const.T_end,  me=const.me, rtol=None, atol=None,
+        solver=None,
     ): 
         """ Calculate thermodynamics given an initial :math:`\\Delta N_\\mathrm{eff}`.
 
@@ -111,20 +132,18 @@ class BackgroundModel(eqx.Module):
         Delt_Neff_init : float, optional
             Initial :math:`\\Delta N_\\mathrm{eff}`.  Can be positive or negative.  
             Default is 0 (no extra radiation).
-        T_EM_init : float, optional
+        T_start : float, optional
             Initial EM (and neutrino) temperature. Default is `const.T_start`. 
-        T_EM_end : float, optional
+        T_end : float, optional
             Final EM temperature to terminate integration at. Default is
             `const.T_end`. 
         me : float, optional
             Electron mass in MeV.  Defaults to `const.me`.
-        rtol : float, optional
-            Relative tolerance of the abundance solver. Default is `1e-8`.  
-        atol : float, optional
-            Absolute tolerance of the abundance solver. Default is `1e-10`. 
-        solver : Diffrax ODE solver 
-            The Diffrax ODE solver to use. A stiff solver is recommended. 
-            Default is the Tsitouras' 5/4 solver. 
+        rtol, atol, solver : optional
+            Deprecated relative and abolsute tolerance of the abundance solver, 
+            or Diffrax ODE solver to use.  Set these during initialization.  For 
+            now, these override the model's values for this call, but will trigger
+            recompilation.
 
         Returns
         -------
@@ -148,6 +167,16 @@ class BackgroundModel(eqx.Module):
         print(' ')
 
         print('Compiling thermodynamics model...')
+
+        if rtol is not None or atol is not None or solver is not None:
+            warnings.warn(
+                "Passing rtol, atol or solver to BackgroundModel.__call__ is "
+                "deprecated and will be removed in a future release; pass them "
+                "to BackgroundModel(...) instead.", FutureWarning
+            )
+        rtol = self.rtol if rtol is None else rtol
+        atol = self.atol if atol is None else atol
+        solver = self.solver if solver is None else solver
 
         lna_init = 0. 
         T_EM_init = T_start
