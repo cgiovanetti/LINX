@@ -484,7 +484,7 @@ class AbundanceModel(eqx.Module):
                 )
             )
 
-        def dlna_prime(rho_tot, t, args): 
+        def dlna_prime(rho_tot, y, args): 
 
             return 1. / (-3. * (rho_tot + P_tot(rho_tot)))
         
