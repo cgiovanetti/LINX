@@ -21,7 +21,7 @@ thermo_model_DNeff = BackgroundModel()
 
 
 abundance_model_PRIMAT_2018 = AbundanceModel(
-    nucl.NuclearRates(nuclear_net='key_PRIMAT_2018', rtol=1e-6, sampling_nTOp=150)
+    nucl.NuclearRates(nuclear_net='key_PRIMAT_2018'), rtol=1e-6, sampling_nTOp=150
 )
 
 
