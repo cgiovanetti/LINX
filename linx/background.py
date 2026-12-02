@@ -33,6 +33,13 @@ class BackgroundModel(eqx.Module):
         Whether to use leading order QED correction. Default is `True`.
     NLO : bool, optional
         Whether to use next-to-leading order QED correction. Default is True.
+    QED : str, optional
+        Source of the finite-temperature QED corrections. 'tables' (default) interpolates 
+        the pretabulated pressure and its derivatives from nudec_BSM (fastest; valid for 
+        me = const.me). 'analytic' evaluates the integrals of Bennett et al. 
+        (arXiv:1911.04504) and nudec_BSM v2, with smooth derivatives at every order 
+        (recommended for second derivatives or higher). A call with a BSM `me` always 
+        uses the integrals.
     max_steps : int, optional
         Max number of steps for background solve.  Default is 512.
     n_out: int, optional
@@ -65,8 +72,9 @@ class BackgroundModel(eqx.Module):
     solver : "diffrax.AbstractSolver"
     throw : bool
     adjoint : type = eqx.field(static=True)
+    QED : str
 
-    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint, rtol=1e-8, atol=1e-10, solver=Tsit5()):
+    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint, rtol=1e-8, atol=1e-10, solver=Tsit5(), QED='tables'):
 
         """
         Initialize the BackgroundModel with thermodynamic options.
@@ -104,7 +112,16 @@ class BackgroundModel(eqx.Module):
             Adjoint used to differentiate through solve objects.  Default is
             `diffrax.RecursiveCheckpointAdjoint` (for `jax.grad`); pass 
             `diffrax.ForwardMode` for forward mode (`jax.jvp`, `jax.jacfwd`).
+        QED : str, optional
+            Source of the finite-temperature QED corrections. 'tables' (default) interpolates 
+            the pretabulated pressure and its derivatives from nudec_BSM (fastest; valid for 
+            me = const.me). 'analytic' evaluates the integrals of Bennett et al. 
+            (arXiv:1911.04504) and nudec_BSM v2, with smooth derivatives at every order 
+            (recommended for second derivatives or higher). A call with a BSM `me` always 
+            uses the integrals.
         """
+        if QED not in ('tables', 'analytic'):
+            raise ValueError(f"QED must be 'tables' or 'analytic', got {QED!r}")
 
         self.decoupled = decoupled
         self.use_FD = use_FD
@@ -118,6 +135,7 @@ class BackgroundModel(eqx.Module):
         self.solver = solver
         self.throw = throw
         self.adjoint = adjoint
+        self.QED = QED
 
     @eqx.filter_jit
     def __call__(
@@ -208,8 +226,6 @@ class BackgroundModel(eqx.Module):
             adjoint=self.adjoint()
         )
 
-        
-
         t_vec = jnp.exp(jnp.linspace(
             jnp.log(sol.ts[0]), jnp.log(sol.ts[-1]), self.n_out
             ))
@@ -234,7 +250,7 @@ class BackgroundModel(eqx.Module):
 
         T_g_vec  = thermo.T_g(rho_g_vec)
         rho_tot_vec = (
-            thermo.rho_EM_std_v(T_g_vec) + 3 * rho_nu_vec + rho_extra_vec 
+            thermo.rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_extra_vec 
         ) 
 
         Neff_vec = thermo.N_eff(rho_tot_vec, rho_g_vec)
@@ -265,9 +281,9 @@ class BackgroundModel(eqx.Module):
         lna, T_g, T_nu = Y
         lna_init, rho_extra_init, me = args
 
-        rho_EM = thermo.rho_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
-        rho_plus_p_EM = thermo.rho_plus_p_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
-        drho_EM_dT_g = thermo.drho_EM_dT_g_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
+        rho_EM = thermo.rho_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO, QED=self.QED)
+        rho_plus_p_EM = thermo.rho_plus_p_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO, QED=self.QED)
+        drho_EM_dT_g = thermo.drho_EM_dT_g_std(T_g, me=me, LO=self.LO, NLO=self.NLO, QED=self.QED)
 
         rho_nu = 3*thermo.rho_nue_std(T_nu)
         rho_plus_p_nu = (4/3) * rho_nu
