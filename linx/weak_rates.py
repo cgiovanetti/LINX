@@ -2,7 +2,6 @@ import os
 
 import numpy as np
 
-import jax
 import jax.numpy as jnp
 # As of jax v0.4.24, jax.numpy.trapz has been deprecated, and replaced
 # by scipy.integrate.trapezoid.

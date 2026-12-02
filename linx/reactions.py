@@ -3,7 +3,6 @@ import warnings
 
 import numpy as np
 
-import jax
 import jax.numpy as jnp
 import equinox as eqx
 

@@ -4,7 +4,7 @@ import numpy as np
 
 import jax.numpy as jnp
 import jax.lax as lax
-from jax import grad, vmap, devices
+from jax import grad, vmap
 import interpax
 
 import linx.const as const 
