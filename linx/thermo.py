@@ -1496,16 +1496,27 @@ def collision_terms_std(
             )
         )
     # Units MeV^4 s^-1
-    C_rho_nue = const.GF**2 / jnp.pi**5 * ( # prev coeff now in G def
-       G_nue_with_me(T_g, 0., T_nue, mu_nue, me) 
-        + 2 * G(T_numt, mu_numt, T_nue, mu_nue)
-    ) / const.hbar
+    C_rho_nue = lax.cond(
+        decoupled,
+        lambda _: 0.,
+        lambda _: const.GF**2 / jnp.pi**5 * ( # prev coeff now in G def
+            G_nue_with_me(T_g, 0., T_nue, mu_nue, me)
+            + 2 * G(T_numt, mu_numt, T_nue, mu_nue)
+        ) / const.hbar,
+        0.
+    )
 
     # Units MeV^4 s^-1
-    C_rho_numu = const.GF**2 / jnp.pi**5 * (
-        G_numt_with_me(T_g, 0., T_numt, mu_numt, me) 
-        - G(T_numt, mu_numt, T_nue, mu_nue)
-    ) / const.hbar 
+    # lax.cond needs functions, use lambda
+    C_rho_numu = lax.cond(
+        decoupled,
+        lambda _: 0.,
+        lambda _: const.GF**2 / jnp.pi**5 * (
+            G_numt_with_me(T_g, 0., T_numt, mu_numt, me) 
+            - G(T_numt, mu_numt, T_nue, mu_nue)
+        ) / const.hbar,
+        0.
+    )
 
     # Units MeV^3 s^-1
     C_n_nue = lax.cond(
