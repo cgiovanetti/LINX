@@ -2,6 +2,9 @@ import os
 
 import numpy as np
 
+from functools import partial
+
+import jax
 import jax.numpy as jnp
 import jax.lax as lax
 from jax import grad, vmap
@@ -638,7 +641,7 @@ file_dir = os.path.dirname(__file__)
 # QED Corrections - flip to ensure monotonically increasing T for interpax.interp1d (assume me = 0.511 MeV)
 P_QED_tab = np.flip(np.loadtxt(file_dir+"/data/background/"+"QED_P_int.txt"), axis=0)
 dPdT_QED_tab = np.flip(np.loadtxt(file_dir+"/data/background/"+"QED_dP_intdT.txt"), axis=0)
-# d2PdT2_QED_tab = np.flip(np.loadtxt(file_dir+"/data/background/"+"QED_d2P_intdT2.txt"), axis=0) # CG: JAX grad obviates this import...
+d2PdT2_QED_tab = np.flip(np.loadtxt(file_dir+"/data/background/"+"QED_d2P_intdT2.txt"), axis=0)
 
 # Effect of standard value of electron mass in scattering matrix elements (assume me = 0.511 MeV)
 f_nue_scat_tab = np.loadtxt(file_dir+"/data/background/"+"nue_scatt.txt")
@@ -652,12 +655,171 @@ f_numu_ann_tab = np.loadtxt(file_dir+"/data/background/"+"numu_ann.txt")
 # no assumption that me = 0.511 MeV
 f_coeffs = np.loadtxt(file_dir+"/data/background/"+"MB_coefficients.txt")
 
+# Tabulated QED pressure and its derivatives (me = const.me). Derivatives of P_int
+# and dP_int/dT are taken from the next tabulated derivative rather than by
+# differentiating the interpolants, which would amplify rounding errors.
+def _QED_d2P(T_g, LO, NLO):
+    """
+    Second temperature derivative of the finite-temperature QED correction to
+    the pressure of the EM plasma, interpolated from tabulated values
+    at me = const.me.
+
+    Parameters
+    ----------
+    T_g : float
+        Photon temperature in MeV.
+    LO : bool
+        True includes the leading order (e^2) correction.
+    NLO : bool
+        True includes the next-to-leading order (e^3) correction.
+
+    Returns
+    -------
+    float
+        Units of MeV^2.
+    """
+    return interpax.interp1d(
+        T_g, d2PdT2_QED_tab[:,0], LO*d2PdT2_QED_tab[:,1] + NLO*d2PdT2_QED_tab[:,2]
+    )
+
+@partial(jax.custom_jvp, nondiff_argnums=(1, 2))
+def _QED_dP(T_g, LO, NLO):
+    """
+    First temperature derivative of the finite-temperature QED correction to
+    the pressure of the EM plasma, interpolated from tabulated values at 
+    me = const.me. Its derivative with respect to `T_g` is the tabulated 
+    second derivative, `_QED_d2P`.
+
+    Parameters
+    ----------
+    T_g : float
+        Photon temperature in MeV.
+    LO : bool
+        True includes the leading order (e^2) correction.
+    NLO : bool
+        True includes the next-to-leading order (e^3) correction.
+
+    Returns
+    -------
+    float
+        Units of MeV^3.
+    """
+    return interpax.interp1d(
+        T_g, dPdT_QED_tab[:,0], LO*dPdT_QED_tab[:,1] + NLO*dPdT_QED_tab[:,2]
+    )
+
+@_QED_dP.defjvp
+def _QED_dP_jvp(LO, NLO, primals, tangents):
+    """
+    Forward-mode derivative rule for `_QED_dP`.
+
+    Parameters
+    ----------
+    LO : bool
+        True includes the leading order (e^2) correction.
+    NLO : bool
+        True includes the next-to-leading order (e^3) correction.
+    primals : tuple of float
+        `(T_g,)`, the photon temperature in MeV.
+    tangents : tuple of float
+        `(T_dot,)`, the tangent of `T_g`.
+
+    Returns
+    -------
+    tuple of float
+        `_QED_dP(T_g)` and its tangent, `_QED_d2P(T_g) * T_dot`.
+    """
+    (T_g,), (T_dot,) = primals, tangents
+    return _QED_dP(T_g, LO, NLO), _QED_d2P(T_g, LO, NLO) * T_dot
+
+@partial(jax.custom_jvp, nondiff_argnums=(1, 2))
+def _QED_P(T_g, LO, NLO):
+    """
+    Finite-temperature QED correction to the pressure of the EM plasma,
+    interpolated from the tabulated values at (me = const.me). Its 
+    derivative with respect to `T_g` is the tabulated first derivative, `_QED_dP`.
+
+    Parameters
+    ----------
+    T_g : float
+        Photon temperature in MeV.
+    LO : bool
+        True includes the leading order (e^2) correction.
+    NLO : bool
+        True includes the next-to-leading order (e^3) correction.
+
+    Returns
+    -------
+    float
+        Units of MeV^4.
+    """
+    return interpax.interp1d(
+        T_g, P_QED_tab[:,0], LO*P_QED_tab[:,1] + NLO*P_QED_tab[:,2]
+    )
+
+@_QED_P.defjvp
+def _QED_P_jvp(LO, NLO, primals, tangents):
+    """
+    Forward-mode derivative rule for `_QED_P`.
+
+    Parameters
+    ----------
+    LO : bool
+        True includes the leading order (e^2) correction.
+    NLO : bool
+        True includes the next-to-leading order (e^3) correction.
+    primals : tuple of float
+        `(T_g,)`, the photon temperature in MeV.
+    tangents : tuple of float
+        `(T_dot,)`, the tangent of `T_g`.
+
+    Returns
+    -------
+    tuple of float
+        `_QED_P(T_g)` and its tangent, `_QED_dP(T_g) * T_dot`.
+    """
+    (T_g,), (T_dot,) = primals, tangents
+    return _QED_P(T_g, LO, NLO), _QED_dP(T_g, LO, NLO) * T_dot
+
+def _QED(T_g, me, QED, tables, explicit):
+    """
+    Finite-temperature QED correction from the tables or from the explicit
+    integrals.
+
+    The tables assume me = const.me, so any other `me` uses the integrals.
+
+    Parameters
+    ----------
+    T_g : float
+        Photon temperature in MeV.
+    me : float
+        Electron mass in MeV.
+    QED : str
+        'tables' or 'analytic'.
+    tables : callable
+        Function of `T_g` returning the correction from the tables.
+    explicit : callable
+        Function of `T_g` returning the correction from the integrals.
+
+    Returns
+    -------
+    float
+        The selected correction, in the units of `tables` and `explicit`.
+    """
+    if QED not in ('tables', 'analytic'):
+        raise ValueError(f"QED must be 'tables' or 'analytic', got {QED!r}")
+    if QED == 'analytic':
+        return explicit(T_g)
+    if isinstance(me, (int, float, np.floating)):
+        return explicit(T_g) if abs(me/const.me - 1) > 1e-8 else tables(T_g)
+    return lax.cond(jnp.abs(me/const.me - 1) > 1e-8, explicit, tables, T_g)
+
 
 ######################
 # Standard EM Sector #
 ######################
 
-def rho_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True): 
+def rho_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True, QED='tables'): 
     """
     Total energy density of EM-coupled SM fluids.
 
@@ -676,6 +838,10 @@ def rho_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
     NLO : bool
         True includes next-to-leading order QED corrections to the 
         energy density.  Defaults to 'True'.
+    QED : str, optional
+        'tables' (default): pretabulated QED corrections, valid for
+        me = const.me. 'analytic': the explicit integrals. Any other me always
+        uses the integrals.
         
     Returns
     -------
@@ -683,18 +849,9 @@ def rho_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
         Units of MeV^4. 
     """ 
 
-    corr_QED = jnp.where(jnp.abs(me/const.me - 1) > 1e-8, # if input me is sufficiently different from const.me,
-        -(LO*explicit_P2(T_g, me) + NLO*explicit_P3(T_g, me)) + T_g*(LO*dPdTQED_2(T_g, me) + NLO*dPdTQED_3(T_g, me)), # compute the QED correction
-        (
-            -interpax.interp1d(
-              T_g, P_QED_tab[:,0],
-              LO*P_QED_tab[:,1]+NLO*P_QED_tab[:,2]
-          )
-          + T_g*interpax.interp1d(
-              T_g, dPdT_QED_tab[:,0],
-              LO*dPdT_QED_tab[:,1]+NLO*dPdT_QED_tab[:,2]
-          )
-        ) # otherwise just use pretabulated values
+    corr_QED = _QED(T_g, me, QED,
+        lambda T: -_QED_P(T, LO, NLO) + T*_QED_dP(T, LO, NLO), # pretabulated values
+        lambda T: -(LO*explicit_P2(T, me) + NLO*explicit_P3(T, me)) + T*(LO*dPdTQED_2(T, me) + NLO*dPdTQED_3(T, me)) # explicit integrals
     )
 
     return (
@@ -702,9 +859,28 @@ def rho_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
         + corr_QED
     )
 
-rho_EM_std_v = vmap(rho_EM_std, in_axes=0)
+def rho_EM_std_v(T_g_vec, me=const.me, QED='tables'):
+    """
+    Total energy density of EM-coupled SM fluids at an array of photon
+    temperatures (`rho_EM_std` mapped over `T_g_vec`).
 
-def p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True): 
+    Parameters
+    ----------
+    T_g_vec : array
+        Photon temperatures in MeV.
+    me : float, optional
+        Electron mass in MeV.  Defaults to const.me.
+    QED : str, optional
+        'tables' (default) or 'analytic'; see `rho_EM_std`.
+
+    Returns
+    -------
+    array
+        Units of MeV^4.
+    """
+    return vmap(lambda T: rho_EM_std(T, me=me, QED=QED))(T_g_vec)
+
+def p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True, QED='tables'): 
     """
     Total pressure of EM-coupled SM fluids.
 
@@ -723,6 +899,10 @@ def p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
     NLO : bool
         True includes next-to-leading order QED corrections to the 
         pressure.  Defaults to 'True'.
+    QED : str, optional
+        'tables' (default): pretabulated QED corrections, valid for
+        me = const.me. 'analytic': the explicit integrals. Any other me always
+        uses the integrals.
         
     Returns
     -------
@@ -730,12 +910,9 @@ def p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
         Units of MeV^4. 
     """ 
 
-    corr_QED = jnp.where(jnp.abs(me/const.me - 1) > 1e-8, # if input me is sufficiently different from const.me,
-        LO*explicit_P2(T_g, me) + NLO*explicit_P3(T_g, me), # compute the QED correction
-        interpax.interp1d(
-          T_g, P_QED_tab[:,0],
-          LO*P_QED_tab[:,1] + NLO*P_QED_tab[:,2]
-        ) # otherwise just use pretabulated values
+    corr_QED = _QED(T_g, me, QED,
+        lambda T: _QED_P(T, LO, NLO), # pretabulated values
+        lambda T: LO*explicit_P2(T, me) + NLO*explicit_P3(T, me) # explicit integrals
     )
 
 
@@ -744,9 +921,28 @@ def p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
         + corr_QED
     )
 
-p_EM_std_v = vmap(p_EM_std, in_axes=0)
+def p_EM_std_v(T_g_vec, me=const.me, QED='tables'):
+    """
+    Total pressure of EM-coupled SM fluids at an array of photon temperatures
+    (`p_EM_std` mapped over `T_g_vec`).
 
-def rho_plus_p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True): 
+    Parameters
+    ----------
+    T_g_vec : array
+        Photon temperatures in MeV.
+    me : float, optional
+        Electron mass in MeV.  Defaults to const.me.
+    QED : str, optional
+        'tables' (default) or 'analytic'; see `p_EM_std`.
+
+    Returns
+    -------
+    array
+        Units of MeV^4.
+    """
+    return vmap(lambda T: p_EM_std(T, me=me, QED=QED))(T_g_vec)
+
+def rho_plus_p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True, QED='tables'): 
     """
     Sum of energy densities and pressures of all EM-coupled SM fluids.
 
@@ -765,6 +961,10 @@ def rho_plus_p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
     NLO : bool
         True includes next-to-leading order QED corrections to the 
         energy density and pressure.  Defaults to 'True'.
+    QED : str, optional
+        'tables' (default): pretabulated QED corrections, valid for
+        me = const.me. 'analytic': the explicit integrals. Any other me always
+        uses the integrals.
         
     Returns
     -------
@@ -772,12 +972,9 @@ def rho_plus_p_EM_std(T_g, mu=0, me=const.me, LO=True, NLO=True):
         Units of MeV^4. 
     """ 
         
-    corr_QED = jnp.where(jnp.abs(me/const.me - 1) > 1e-8, # if input me is sufficiently different from const.me,
-        T_g*(LO*dPdTQED_2(T_g, me) + NLO*dPdTQED_3(T_g, me)), # compute the QED correction
-        T_g * interpax.interp1d(
-          T_g, dPdT_QED_tab[:,0],
-          LO*dPdT_QED_tab[:,1] + NLO*dPdT_QED_tab[:,2]
-        ) # otherwise just use pretabulated values
+    corr_QED = _QED(T_g, me, QED,
+        lambda T: T * _QED_dP(T, LO, NLO), # pretabulated values
+        lambda T: T*(LO*dPdTQED_2(T, me) + NLO*dPdTQED_3(T, me)) # explicit integrals
     )
     
     return (

@@ -72,6 +72,14 @@ class AbundanceModel(eqx.Module):
     ta_solver : Diffrax ODE solver, optional
         Solver of the `get_t` / `get_a` solves. Default is the Tsitouras'
         5/4 solver.
+    QED : str, optional
+        Source of the finite-temperature QED corrections in `get_t` / 
+        `get_a`. 'tables' (default) interpolates the pretabulated 
+        pressure and its derivatives from nudec_BSM (fastest; valid for 
+        me = const.me). 'analytic' evaluates the integrals of Bennett 
+        et al. (arXiv:1911.04504) and nudec_BSM v2, with smooth 
+        derivatives at every order (recommended for second derivatives 
+        or higher). A call with a BSM `me` always uses the integrals.
     """
     nuclear_net : nucl.NuclearRates
     weak_rates : wr.WeakRates
@@ -95,11 +103,12 @@ class AbundanceModel(eqx.Module):
     ta_atol : float
     ta_max_steps : int
     ta_solver : "diffrax.AbstractSolver"
+    QED : str
 
     def __init__(
         self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint,
         rtol=1e-6, atol=1e-9, solver=Kvaerno3(), max_steps=4096, sampling_nTOp=150, save_history=False,
-        interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, ta_max_steps=4096, ta_solver=Tsit5()
+        interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, ta_max_steps=4096, ta_solver=Tsit5(), QED='tables'
     ):
         """
         Initialize the AbundanceModel with nuclear and weak rate networks.
@@ -159,6 +168,14 @@ class AbundanceModel(eqx.Module):
         ta_solver : Diffrax ODE solver, optional
             Solver of the `get_t` / `get_a` solves. Default is the Tsitouras'
             5/4 solver.
+        QED : str, optional
+            Source of the finite-temperature QED corrections in `get_t` / 
+            `get_a`. 'tables' (default) interpolates the pretabulated 
+            pressure and its derivatives from nudec_BSM (fastest; valid for 
+            me = const.me). 'analytic' evaluates the integrals of Bennett 
+            et al. (arXiv:1911.04504) and nudec_BSM v2, with smooth 
+            derivatives at every order (recommended for second derivatives 
+            or higher). A call with a BSM `me` always uses the integrals.
         Notes
         -----
         This constructor initializes the species dictionary, atomic properties
@@ -185,6 +202,9 @@ class AbundanceModel(eqx.Module):
         self.ta_atol = ta_atol
         self.ta_max_steps = ta_max_steps
         self.ta_solver = ta_solver
+        if QED not in ('tables', 'analytic'):
+            raise ValueError(f"QED must be 'tables' or 'analytic', got {QED!r}")
+        self.QED = QED
 
         self.species_dict = {
             0:'n', 1:'p', 2:'d', 3:'t', 4:'He3', 5:'a', 6:'Li7', 7:'Be7', 
@@ -316,10 +336,10 @@ class AbundanceModel(eqx.Module):
             )
 
         if t_vec is None: 
-            t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec)
+            t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
 
         if a_vec is None: 
-            a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec)
+            a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
 
         if T_start is None: 
 
@@ -440,7 +460,7 @@ class AbundanceModel(eqx.Module):
             return Y_f
 
     @eqx.filter_jit
-    def get_t(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec):
+    def get_t(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me):
         """ 
         Time elapsed. 
 
@@ -454,6 +474,8 @@ class AbundanceModel(eqx.Module):
             Energy density of all new physics fluids. 
         P_NP_vec : array
             Pressure of all new physics fluids. 
+        me : float, optional
+            Electron mass in MeV.  Defaults to `const.me`.
 
         Returns
         -------
@@ -466,10 +488,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
         )
 
-        P_tot_vec = p_EM_std_v(T_g_vec) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)
@@ -513,7 +535,7 @@ class AbundanceModel(eqx.Module):
         return sol_t.ys
 
     @eqx.filter_jit
-    def get_a(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec): 
+    def get_a(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me): 
         """ 
         Scale factor. 
 
@@ -528,6 +550,8 @@ class AbundanceModel(eqx.Module):
             Energy density of all new physics fluids. 
         P_NP_vec : array
             Pressure of all new physics fluids. 
+        me : float, optional
+            Electron mass in MeV.  Defaults to `const.me`.
 
         Returns
         -------
@@ -543,10 +567,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
         )  
 
-        P_tot_vec = p_EM_std_v(T_g_vec) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)
