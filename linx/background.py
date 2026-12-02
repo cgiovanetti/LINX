@@ -140,7 +140,7 @@ class BackgroundModel(eqx.Module):
         me : float, optional
             Electron mass in MeV.  Defaults to `const.me`.
         rtol, atol, solver : optional
-            Deprecated relative and abolsute tolerance of the abundance solver, 
+            Deprecated relative and absolute tolerance of the background solver, 
             or Diffrax ODE solver to use.  Set these during initialization.  For 
             now, these override the model's values for this call, but will trigger
             recompilation.
