@@ -1,8 +1,8 @@
 name: Publish to PyPI
 
 # Publishing a GitHub release (tag vX.Y.Z) uploads linx-bbn X.Y.Z to PyPI.
-# Running this workflow by hand uploads a dev build to TestPyPI instead, under the
-# project name LINX there.
+# Running this workflow by hand uploads a dev build to TestPyPI instead 
+# (X.Y.Z.devN), under the project name LINX there.
 on:
   release:
     types: [published]
@@ -13,8 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # hatch-vcs reads the version from the git tag
+      - name: Check the release tag against linx/version.py
+        if: github.event_name == 'release'
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' linx/version.py)
+          test "$GITHUB_REF_NAME" = "v$v" || { echo "tag $GITHUB_REF_NAME != v$v in linx/version.py"; exit 1; }
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -26,6 +29,8 @@ jobs:
         run: |
           sed -i 's/^name = "linx-bbn"$/name = "LINX"/' pyproject.toml
           grep -q '^name = "LINX"$' pyproject.toml
+          sed -i "s/^__version__ = \"\(.*\)\"$/__version__ = \"\1.dev$GITHUB_RUN_NUMBER\"/" linx/version.py
+          grep -q "dev$GITHUB_RUN_NUMBER\"$" linx/version.py
 
       - name: Build sdist and wheel
         run: |
@@ -39,11 +44,14 @@ jobs:
           # Run outside the checkout so the installed package is imported, not ./linx
           cd "$RUNNER_TEMP"
           python -c "
-          import linx, linx.background, linx.abundances
+          import linx
+          from linx import BackgroundModel, AbundanceModel
           from linx.nuclear import NuclearRates
           for net in ['key_recommended', 'key_PRIMAT_2018', 'key_PRIMAT_2023', 'key_YOF']:
               NuclearRates(nuclear_net=net)
-          print('linx imported from', linx.__file__)
+          t, a, rho_g, rho_nu, rho_NP, P_NP, Neff = BackgroundModel()()
+          Y = AbundanceModel()(rho_g, rho_nu, rho_NP, P_NP, t_vec=t, a_vec=a)
+          print('linx', linx.__version__, 'from', linx.__file__, '| Yp', 4 * Y[5], 'Neff', Neff[-1])
           "
 
       - uses: actions/upload-artifact@v4

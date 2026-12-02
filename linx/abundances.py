@@ -1,6 +1,4 @@
-
-import sys
-sys.path.append('..')
+import warnings
 
 import jax.numpy as jnp
 import equinox as eqx
@@ -44,6 +42,36 @@ class AbundanceModel(eqx.Module):
         Whether to raise exceptions on solver failure.
     adjoint : diffrax adjoint
         Adjoint used to differentiate solves.
+    rtol : float, optional
+        Relative tolerance of the abundance solver. Default is `1e-6`.
+    atol : float, optional
+        Absolute tolerance of the abundance solver. Default is `1e-9`.
+    solver : Diffrax ODE solver, optional
+        The Diffrax ODE solver for the abundances. A stiff solver is
+        recommended. Default is the 3rd order Kvaerno solver.
+    max_steps : int, optional
+        Maximum number of steps taken by the abundance solver. Default is
+        `4096`. 
+    sampling_nTOp : int, optional
+        Number of points to subdivide (`T_end`, `T_start`) for the
+        neutron-proton interconversion rate interpolation table. Default
+        is `150`.
+    save_history : bool, optional
+        If `True`, calls return the full Diffrax solution instead of the
+        final yields. Default is `False`.
+    interp_method : str, optional
+        interpax interpolation method for the time and scale factor at
+        `T_start` and `T_end`, and for the pressure in `get_t` / `get_a`.
+        Default is 'linear'.
+    ta_rtol, ta_atol : float, optional
+        Tolerances of the `get_t` / `get_a` solves (time and scale factor
+        from the energy densities). Defaults are `1e-8` and `1e-10`.
+    ta_max_steps : int, optional
+        Maximum number of steps of the `get_t` / `get_a` solves. Default
+        is `4096`.
+    ta_solver : Diffrax ODE solver, optional
+        Solver of the `get_t` / `get_a` solves. Default is the Tsitouras'
+        5/4 solver.
     """
     nuclear_net : nucl.NuclearRates
     weak_rates : wr.WeakRates
@@ -56,8 +84,23 @@ class AbundanceModel(eqx.Module):
     species_binding_energy : list
     throw : bool
     adjoint : type = eqx.field(static=True)
+    rtol : float
+    atol : float
+    solver : "diffrax.AbstractSolver"
+    max_steps : int
+    sampling_nTOp : int
+    save_history : bool
+    interp_method : str
+    ta_rtol : float
+    ta_atol : float
+    ta_max_steps : int
+    ta_solver : "diffrax.AbstractSolver"
 
-    def __init__(self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint):
+    def __init__(
+        self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint,
+        rtol=1e-6, atol=1e-9, solver=Kvaerno3(), max_steps=4096, sampling_nTOp=150, save_history=False,
+        interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, ta_max_steps=4096, ta_solver=Tsit5()
+    ):
         """
         Initialize the AbundanceModel with nuclear and weak rate networks.
 
@@ -72,9 +115,9 @@ class AbundanceModel(eqx.Module):
             'key_PRIMAT_2018': PRIMAT 2018 small network rates, also used 
             by PRyMordial. 
             'key_YOF': YOF small network rates, also used by PRyMordial.
-            'key_PRIMAT_2023': PRIMAT 2022 rates.
+            'key_PRIMAT_2023': PRIMAT 2023 rates.
             'key_PArthENoPE': PArthENoPE rates. 
-            'full_PRIMAT_2022': PRIMAT 2022 full network rates (unverified). 
+            'full_PRIMAT_2023': PRIMAT 2023 full network rates (unverified). 
             Defaults to 'key_recommended'.
         weak_rates : WeakRates, optional
             Weak interaction rates for neutron-proton interconversion.
@@ -86,6 +129,36 @@ class AbundanceModel(eqx.Module):
             Adjoint used to differentiate through solve objects.  Default is
             `diffrax.RecursiveCheckpointAdjoint` (for `jax.grad`); pass 
             `diffrax.ForwardMode` for forward mode (`jax.jvp`, `jax.jacfwd`).
+        rtol : float, optional
+            Relative tolerance of the abundance solver. Default is `1e-6`.
+        atol : float, optional
+            Absolute tolerance of the abundance solver. Default is `1e-9`.
+        solver : Diffrax ODE solver, optional
+            The Diffrax ODE solver for the abundances. A stiff solver is
+            recommended. Default is the 3rd order Kvaerno solver.
+        max_steps : int, optional
+            Maximum number of steps taken by the abundance solver. Default is
+            `4096`. 
+        sampling_nTOp : int, optional
+            Number of points to subdivide (`T_end`, `T_start`) for the
+            neutron-proton interconversion rate interpolation table. Default
+            is `150`.
+        save_history : bool, optional
+            If `True`, calls return the full Diffrax solution instead of the
+            final yields. Default is `False`.
+        interp_method : str, optional
+            interpax interpolation method for the time and scale factor at
+            `T_start` and `T_end`, and for the pressure in `get_t` / `get_a`.
+            Default is 'linear'.
+        ta_rtol, ta_atol : float, optional
+            Tolerances of the `get_t` / `get_a` solves (time and scale factor
+            from the energy densities). Defaults are `1e-8` and `1e-10`.
+        ta_max_steps : int, optional
+            Maximum number of steps of the `get_t` / `get_a` solves. Default
+            is `4096`.
+        ta_solver : Diffrax ODE solver, optional
+            Solver of the `get_t` / `get_a` solves. Default is the Tsitouras'
+            5/4 solver.
         Notes
         -----
         This constructor initializes the species dictionary, atomic properties
@@ -101,6 +174,17 @@ class AbundanceModel(eqx.Module):
         self.weak_rates = weak_rates
         self.throw = throw
         self.adjoint = adjoint
+        self.rtol = rtol
+        self.atol = atol
+        self.solver = solver
+        self.max_steps = max_steps
+        self.sampling_nTOp = sampling_nTOp
+        self.save_history = save_history
+        self.interp_method = interp_method
+        self.ta_rtol = ta_rtol
+        self.ta_atol = ta_atol
+        self.ta_max_steps = ta_max_steps
+        self.ta_solver = ta_solver
 
         self.species_dict = {
             0:'n', 1:'p', 2:'d', 3:'t', 4:'He3', 5:'a', 6:'Li7', 7:'Be7', 
@@ -145,10 +229,9 @@ class AbundanceModel(eqx.Module):
         eta_fac=jnp.asarray(1.), tau_n_fac = jnp.asarray(1.), 
         nuclear_rates_q=None, me = const.me,
         xi_nu=jnp.asarray(0.),
-        Y_i=None, T_start=None, T_end=None, sampling_nTOp=150, 
-        rtol=1e-6, atol=1e-9, solver=Kvaerno3(),
-        max_steps=4096,
-        save_history=False
+        Y_i=None, T_start=None, T_end=None, sampling_nTOp=None, 
+        rtol=None, atol=None, solver=None,
+        max_steps=None, save_history=None
     ):
         """
         Calculate BBN abundance. 
@@ -193,22 +276,9 @@ class AbundanceModel(eqx.Module):
             Temperature in MeV to start integration. Must specify `Y_i` and `T_end` if not `None`, otherwise `const.T_start` used. 
         T_end : float
             Temperature in MeV to end integration. 
-        sampling_nTOp : int
-            Number of points to subdivide (`T_end`, `T_start`) for neutron-proton interconversion rate interpolation table. 
-        rtol : float, optional
-            Relative tolerance of the abundance solver. Default is `1e-4`. 
-        atol : float, optional
-            Absolute tolerance of the abundance solver. Default is `1e-9`. 
-        max_steps : int, optional
-            Maximum number of steps taken by the solver. Default is `4096`. 
-            Increasing this slows down the code, while decreasing this could 
-            mean that the solver cannot complete the solution. 
-        solver : Diffrax ODE solver 
-            The Diffrax ODE solver to use. A stiff solver is recommended. 
-            Default is the 3rd order Kvaerno solver. 
-        save_history : bool
-            If `True`, full solution is returned with temperature and time 
-            abscissa.
+        sampling_nTOp, rtol, atol, max_steps, solver, save_history : optional
+            Deprecated; set them in `AbundanceModel(...)` instead. For now, if given,
+            they override the model's values for this call.
 
         Returns
         -------
@@ -218,6 +288,19 @@ class AbundanceModel(eqx.Module):
         """
 
         print('Compiling abundance model...')
+
+        if any(x is not None for x in (sampling_nTOp, rtol, atol, solver, max_steps, save_history)):
+            warnings.warn(
+                "Passing sampling_nTOp, rtol, atol, solver, max_steps or save_history "
+                "to AbundanceModel.__call__ is deprecated and will be removed in a "
+                "future release; pass them to AbundanceModel(...) instead.", FutureWarning
+            )
+        sampling_nTOp = self.sampling_nTOp if sampling_nTOp is None else sampling_nTOp
+        rtol = self.rtol if rtol is None else rtol
+        atol = self.atol if atol is None else atol
+        solver = self.solver if solver is None else solver
+        max_steps = self.max_steps if max_steps is None else max_steps
+        save_history = self.save_history if save_history is None else save_history
 
         if Y_i is not None: 
             if T_start is None: 
@@ -269,7 +352,7 @@ class AbundanceModel(eqx.Module):
                 jnp.log(T_start),
                 log_T_g_sorted,
                 log_a_sorted,
-                method='linear',
+                method=self.interp_method,
                 extrap=True
             )
         )
@@ -279,7 +362,7 @@ class AbundanceModel(eqx.Module):
                 jnp.log(T_start),
                 log_T_g_sorted,
                 log_t_sorted,
-                method='linear',
+                method=self.interp_method,
                 extrap=True
             )
         )
@@ -289,7 +372,7 @@ class AbundanceModel(eqx.Module):
                 jnp.log(T_end),
                 log_T_g_sorted,
                 log_t_sorted,
-                method='linear',
+                method=self.interp_method,
                 extrap=True
             )
         )
@@ -402,7 +485,7 @@ class AbundanceModel(eqx.Module):
                     jnp.log(rho_tot),
                     log_rho_sorted,
                     log_P_sorted,
-                    method='linear',
+                    method=self.interp_method,
                     extrap=True
                 )
             )
@@ -417,12 +500,12 @@ class AbundanceModel(eqx.Module):
         rho_tot_fin  = rho_tot_vec[-1]
 
         sol_t = diffeqsolve(
-            ODETerm(dt_prime), Tsit5(),
+            ODETerm(dt_prime), self.ta_solver,
             t0=rho_tot_init, t1=rho_tot_fin,
             y0=1. / (2 * thermo.Hubble(rho_tot_init)),
-            dt0=None, max_steps=4096,
+            dt0=None, max_steps=self.ta_max_steps,
             saveat=SaveAt(ts=rho_tot_vec),
-            stepsize_controller=PIDController(rtol=1e-8, atol=1e-10),
+            stepsize_controller=PIDController(rtol=self.ta_rtol, atol=self.ta_atol),
             throw=self.throw,
             adjoint=self.adjoint()
         )
@@ -479,12 +562,12 @@ class AbundanceModel(eqx.Module):
                     jnp.log(rho_tot),
                     log_rho_sorted,
                     log_P_sorted,
-                    method='linear',
+                    method=self.interp_method,
                     extrap=True
                 )
             )
 
-        def dlna_prime(rho_tot, t, args): 
+        def dlna_prime(rho_tot, y, args): 
 
             return 1. / (-3. * (rho_tot + P_tot(rho_tot)))
         
@@ -493,11 +576,11 @@ class AbundanceModel(eqx.Module):
 
         # a_0 = 1 arbitrarily, will rescale later.
         sol_lna = diffeqsolve(
-            ODETerm(dlna_prime), Tsit5(),
+            ODETerm(dlna_prime), self.ta_solver,
             t0=rho_tot_init, t1=rho_tot_fin,
-            y0=0., dt0=None, max_steps=4096,
+            y0=0., dt0=None, max_steps=self.ta_max_steps,
             saveat=SaveAt(ts=rho_tot_vec),
-            stepsize_controller=PIDController(rtol=1e-8, atol=1e-10),
+            stepsize_controller=PIDController(rtol=self.ta_rtol, atol=self.ta_atol),
             throw=self.throw,
             adjoint=self.adjoint()
         )
