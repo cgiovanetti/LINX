@@ -69,9 +69,9 @@ class NuclearRates(eqx.Module):
             by PRyMordial. 
             'key_YOF': YOF small network rates, also used by 
             PRyMordial.
-            'key_PRIMAT_2023': PRIMAT 2022 rates.
+            'key_PRIMAT_2023': PRIMAT 2023 rates.
             'key_PArthENoPE': PArthENoPE rates. 
-            'full_PRIMAT_2022': PRIMAT 2022 full network rates (unverified). 
+            'full_PRIMAT_2023': PRIMAT 2023 full network rates (unverified). 
         interp_type : str
             Interpolation type for nuclear rates with spline data. Either 
             'linear' or 'log'. 
