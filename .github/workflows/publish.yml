@@ -1,36 +1,34 @@
 name: Publish to PyPI
 
-# Publishing a GitHub release (tag vX.Y.Z) uploads linx-bbn X.Y.Z to PyPI.
-# Running this workflow by hand uploads a dev build to TestPyPI instead 
-# (X.Y.Z.devN), under the project name LINX there.
+# Manual only: Actions tab -> "Publish to PyPI" -> Run workflow, giving the
+# release tag (vX.Y.Z). Builds that tag, checks it against linx/version.py
+# and uploads linx-bbn X.Y.Z to PyPI.
+# Publishing the GitHub release runs "Publish to TestPyPI" first.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (vX.Y.Z)
+        required: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Check the release tag against linx/version.py
-        if: github.event_name == 'release'
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Check the tag against linx/version.py
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' linx/version.py)
-          test "$GITHUB_REF_NAME" = "v$v" || { echo "tag $GITHUB_REF_NAME != v$v in linx/version.py"; exit 1; }
+          test "$TAG" = "v$v" || { echo "tag $TAG != v$v in linx/version.py"; exit 1; }
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-
-      - name: Use the TestPyPI project name
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          sed -i 's/^name = "linx-bbn"$/name = "LINX"/' pyproject.toml
-          grep -q '^name = "LINX"$' pyproject.toml
-          sed -i "s/^__version__ = \"\(.*\)\"$/__version__ = \"\1.dev$GITHUB_RUN_NUMBER\"/" linx/version.py
-          grep -q "dev$GITHUB_RUN_NUMBER\"$" linx/version.py
 
       - name: Build sdist and wheel
         run: |
@@ -38,53 +36,19 @@ jobs:
           python -m build
           twine check --strict dist/*
 
-      - name: Smoke-test the wheel
-        run: |
-          pip install dist/*.whl
-          # Run outside the checkout so the installed package is imported, not ./linx
-          cd "$RUNNER_TEMP"
-          python -c "
-          import linx
-          from linx import BackgroundModel, AbundanceModel
-          from linx.nuclear import NuclearRates
-          for net in ['key_recommended', 'key_PRIMAT_2018', 'key_PRIMAT_2023', 'key_YOF']:
-              NuclearRates(nuclear_net=net)
-          t, a, rho_g, rho_nu, rho_NP, P_NP, Neff = BackgroundModel()()
-          Y = AbundanceModel()(rho_g, rho_nu, rho_NP, P_NP, t_vec=t, a_vec=a)
-          print('linx', linx.__version__, 'from', linx.__file__, '| Yp', 4 * Y[5], 'Neff', Neff[-1])
-          "
-
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
 
-  publish-testpypi:
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
-    runs-on: ubuntu-latest
-    environment: testpypi
-    permissions:
-      id-token: write  # trusted publishing
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
-          skip-existing: true
-
-  publish-pypi:
-    if: github.event_name == 'release'
+  publish:
     needs: build
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write  # trusted publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
