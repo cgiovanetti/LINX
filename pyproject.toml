@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.27", "hatch-vcs"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -44,11 +44,8 @@ Issues = "https://github.com/cgiovanetti/LINX/issues"
 Paper = "https://arxiv.org/abs/2408.14538"
 
 [tool.hatch.version]
-source = "vcs"
 
-[tool.hatch.version.raw-options]
-# Untagged builds (TestPyPI dry runs) get X.Y.devN; (Test)PyPI rejects +local versions
-local_scheme = "no-local-version"
+path = "linx/version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["linx"]
