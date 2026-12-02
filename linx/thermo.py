@@ -661,7 +661,7 @@ f_coeffs = np.loadtxt(file_dir+"/data/background/"+"MB_coefficients.txt")
 def _QED_d2P(T_g, LO, NLO):
     """
     Second temperature derivative of the finite-temperature QED correction to
-    the pressure of the EM plasma, interpolated from tablulated values
+    the pressure of the EM plasma, interpolated from tabulated values
     at me = const.me.
 
     Parameters
@@ -686,7 +686,7 @@ def _QED_d2P(T_g, LO, NLO):
 def _QED_dP(T_g, LO, NLO):
     """
     First temperature derivative of the finite-temperature QED correction to
-    the pressure of the EM plasma, interpolated from tablulated values at 
+    the pressure of the EM plasma, interpolated from tabulated values at 
     me = const.me. Its derivative with respect to `T_g` is the tabulated 
     second derivative, `_QED_d2P`.
 
@@ -736,7 +736,7 @@ def _QED_dP_jvp(LO, NLO, primals, tangents):
 def _QED_P(T_g, LO, NLO):
     """
     Finite-temperature QED correction to the pressure of the EM plasma,
-    interpolated from the tablulated values at (me = const.me). Its 
+    interpolated from the tabulated values at (me = const.me). Its 
     derivative with respect to `T_g` is the tabulated first derivative, `_QED_dP`.
 
     Parameters
