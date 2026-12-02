@@ -49,7 +49,9 @@ jobs:
           from linx.nuclear import NuclearRates
           for net in ['key_recommended', 'key_PRIMAT_2018', 'key_PRIMAT_2023', 'key_YOF']:
               NuclearRates(nuclear_net=net)
-          print('linx imported from', linx.__file__)
+          t, a, rho_g, rho_nu, rho_NP, P_NP, Neff = BackgroundModel()()
+          Y = AbundanceModel()(rho_g, rho_nu, rho_NP, P_NP, t_vec=t, a_vec=a)
+          print('linx', linx.__version__, 'from', linx.__file__, '| Yp', 4 * Y[5], 'Neff', Neff[-1])
           "
 
       - uses: actions/upload-artifact@v4
