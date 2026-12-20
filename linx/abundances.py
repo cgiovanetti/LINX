@@ -13,6 +13,7 @@ import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
+from linx.root_finder import chord_root_finder
 
 class AbundanceModel(eqx.Module):
     """
@@ -48,7 +49,7 @@ class AbundanceModel(eqx.Module):
         Absolute tolerance of the abundance solver. Default is `1e-9`.
     solver : Diffrax ODE solver, optional
         The Diffrax ODE solver for the abundances. A stiff solver is
-        recommended. Default is the 3rd order Kvaerno solver.
+        recommended. Default is Kvaerno3(root_finder=chord_root_finder()).
     max_steps : int, optional
         Maximum number of steps taken by the abundance solver. Default is
         `4096`. 
@@ -107,7 +108,7 @@ class AbundanceModel(eqx.Module):
 
     def __init__(
         self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint,
-        rtol=1e-6, atol=1e-9, solver=Kvaerno3(), max_steps=4096, sampling_nTOp=150, save_history=False,
+        rtol=1e-6, atol=1e-9, solver=Kvaerno3(root_finder=chord_root_finder()), max_steps=4096, sampling_nTOp=150, save_history=False,
         interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, ta_max_steps=4096, ta_solver=Tsit5(), QED='tables'
     ):
         """
