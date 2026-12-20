@@ -1,10 +1,10 @@
 from functools import partial
 
+import numpy as np
 import jax
 from jax import lax
 from jax import numpy as jnp 
 from jax.scipy.special import zeta, gammaln, i0, i1, bernoulli
-from jax.scipy.special import gamma as jax_gamma
 
 euler_gamma = 0.57721566490153286061
 zeta_3 = 1.202056903159594
@@ -14,6 +14,9 @@ L = 60
 
 # List of Bernoulli numbers B_n 
 bernoulli_ary = bernoulli(L) 
+
+# List of factorials m! for m < L
+factorial_ary = np.array([float(math.factorial(m)) for m in range(L)])
 
 def comb(N,k):
     """
@@ -54,8 +57,10 @@ def Bernoulli(n, x):
     See Wikipedia article on Bernoulli polynomials for definition.
     """
 
+    binom_ary = jnp.array([float(math.comb(n, i)) for i in range(n+1)])
+
     return lax.fori_loop(
-        0, n+1, lambda i, val: val+bernoulli_ary[i] * comb(n,i) * x**(n-i), 0
+       0, n+1, lambda i, val: val+bernoulli_ary[i] * binom_ary[i] * x**(n-i), 0
     )
 
 def gamma(x):
@@ -185,13 +190,13 @@ def _Li_series(n, z):
             zeta_ary * jnp.concatenate(
                 (jnp.array([1., jnp.log(z+0j)]), 
                 jnp.log(z+0j)**jnp.arange(2, L))
-            ) / jax_gamma(jnp.arange(L) + 1.)
+            ) / factorial_ary
         )
 
         H_n_m_1 = jnp.sum(1. / jnp.arange(1, n))
         harmonic_term = jnp.where(
             jnp.isclose(z - 1., 0), 0., 
-            jnp.log(z+0j)**(n-1) / jax_gamma(n) * (
+            jnp.log(z+0j)**(n-1) / factorial_ary[n-1] * (
                 H_n_m_1 - jnp.log(-jnp.log(
                     jnp.where(jnp.isclose(z - 1., 0), 2., z)+0j) + 0j
                 )
@@ -210,7 +215,7 @@ def _Li_series(n, z):
  
         return jnp.real(
             - (-1)**n * recip_Li 
-            - (2*jnp.pi*1j)**n / jax_gamma(n + 1) * B_n 
+            - (2*jnp.pi*1j)**n / factorial_ary[n] * B_n 
         )
 
     small_range = jnp.abs(z) <= 0.5
@@ -297,12 +302,13 @@ def K0(z):
     def K0_small(z):
 
         # n = 30 sufficient for abstol ~ 1e-12 and reltol ~ 1e-8
-        int_ary = jnp.arange(1., 31)
+        len_ary = 31
+        int_ary = jnp.arange(1., len_ary )
 
         harmonic_ary = jnp.cumsum(1. / jnp.arange(1, 31))
 
         return -(jnp.log(z/2.) + euler_gamma) * i0(jnp.where(z < 600., z, 600.)) + jnp.sum(
-            harmonic_ary * (z/2.)**(2.*int_ary) / jax_gamma(int_ary+1)**2.
+            harmonic_ary * (z/2.)**(2.*int_ary) / factorial_ary[1:len_ary]**2.
         )
 
     def K0_large(z): 
