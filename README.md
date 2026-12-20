@@ -21,7 +21,7 @@ pip install linx-bbn
 ```
 This will install the minimum set of dependencies, with the latest versions of your packages available with your selected python version.
 
-If you are running with python <= 3.10, or if you are willing to tolerate old JAX versions for **2x faster runtimes**, instead clone the repo and run 
+If you are running with python 3.11, or if you are willing to tolerate old JAX versions for **2x faster runtimes**, instead clone the repo and run 
 
 ```
 conda create --name linx
