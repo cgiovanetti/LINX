@@ -115,8 +115,7 @@ def run(bbn_only=True, n_steps_svi=5, n_particles_svi=1, lr=1e-3, rng_svi=152, n
             eta_fac = jnp.asarray(eta_fac), 
             tau_n_fac = jnp.asarray(tau_n_fac), 
             nuclear_rates_q = nuclear_rates_q,
-            rtol=1e-4, atol=1e-9, solver=dfx.Kvaerno3(), max_steps=8092 * 12
-            # rtol=1e-7, atol=1e-9, solver=dfx.ImplicitEuler(), max_steps=8092 * 2
+            rtol=1e-4, atol=1e-9, max_steps=8092 * 12
         )
 
         YHe = 4 * vJax_res[5]
