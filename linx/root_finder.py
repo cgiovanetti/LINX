@@ -12,7 +12,7 @@ class GuardedVeryChord(diffrax.VeryChord):
 
     Convergence check includes the fix at diffrax#754; this has been merged
     into diffrax main but is not available in any PyPI version.  This 
-    functionality will be removed from HyRex after the next diffrax release.
+    functionality will be removed from LINX after the next diffrax release.
 
     Diffrax also occasionally has iterations diverge; if a step is too large,
     the chord iteration J⁻¹ f(y) blows up, but y does as well, and diffrax's
