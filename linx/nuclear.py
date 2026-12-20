@@ -279,7 +279,6 @@ class NuclearRates(eqx.Module):
             dY/dt in s^-1. Same dimensions as Y. 
         """
         
-        dYdt_vec = jnp.zeros(len(Y))
         Y_prod_frwrd = 1. 
         Y_prod_bkwrd = 1. 
         for i in self.in_states[rxn]: 
@@ -287,31 +286,24 @@ class NuclearRates(eqx.Module):
         for j in self.out_states[rxn]: 
             Y_prod_bkwrd *= Y[j] 
 
-        for i in self.in_states[rxn]: 
-            dYdt_vec = dYdt_vec.at[i].add(
-                - self.frwrd_symmetry_fac[rxn]
+        frwrd_term =  (
+            self.frwrd_symmetry_fac[rxn]
                 * rhoBBN**(len(self.in_states[rxn])-1)
                 * Y_prod_frwrd * frwrd_rate_param 
             )
-            dYdt_vec = dYdt_vec.at[i].add(
-                + self.bkwrd_symmetry_fac[rxn] 
+        bkwrd_term = (
+            self.bkwrd_symmetry_fac[rxn] 
                 * rhoBBN**(len(self.out_states[rxn])-1)
                 * Y_prod_bkwrd * bkwrd_rate_param
             )
-
+        dYdt = [jnp.zeros(())] * lenY
+        for i in self.in_states[rxn]:
+            dYdt[i] = dYdt[i] - frwrd_term + bkwrd_term
         for j in self.out_states[rxn]: 
-            dYdt_vec = dYdt_vec.at[j].add(
-                + self.frwrd_symmetry_fac[rxn]
-                * rhoBBN**(len(self.in_states[rxn])-1)
-                * Y_prod_frwrd * frwrd_rate_param 
-            )
-            dYdt_vec = dYdt_vec.at[j].add(
-                - self.bkwrd_symmetry_fac[rxn] 
-                * rhoBBN**(len(self.out_states[rxn])-1)
-                * Y_prod_bkwrd * bkwrd_rate_param
-            )
-
-        return dYdt_vec
+            dYdt[j] = dYdt[j] - frwrd_term + bkwrd_term
+        # avoid small kernels from scatter terms (.at.add) and just
+        # stack instead
+        return jnp.stack(dYdt)
     
     def populate(self, network): 
         """
