@@ -296,11 +296,11 @@ class NuclearRates(eqx.Module):
                 * rhoBBN**(len(self.out_states[rxn])-1)
                 * Y_prod_bkwrd * bkwrd_rate_param
             )
-        dYdt = [jnp.zeros(())] * lenY
+        dYdt = [jnp.zeros(())] * len(Y)
         for i in self.in_states[rxn]:
             dYdt[i] = dYdt[i] - frwrd_term + bkwrd_term
         for j in self.out_states[rxn]: 
-            dYdt[j] = dYdt[j] - frwrd_term + bkwrd_term
+            dYdt[j] = dYdt[j] + frwrd_term - bkwrd_term
         # avoid small kernels from scatter terms (.at.add) and just
         # stack instead
         return jnp.stack(dYdt)

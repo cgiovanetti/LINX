@@ -1,6 +1,7 @@
 from functools import partial
 
 import numpy as np
+import math
 import jax
 from jax import lax
 from jax import numpy as jnp 
