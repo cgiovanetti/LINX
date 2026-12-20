@@ -26,7 +26,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Astronomy",
     "Topic :: Scientific/Engineering :: Physics",
 ]
-# Keep in sync with requirements.txt
+
 dependencies = [
     "diffrax>=0.6.2",
     "equinox>=0.11.10",
