@@ -1,4 +1,4 @@
-..
+.
 dynesty
 scipy
 corner
