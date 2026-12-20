@@ -143,3 +143,5 @@ data/logs/wandb
 .DS_Store
 auto
 data/*
+# Local notes (untracked)
+TODO.md
