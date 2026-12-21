@@ -182,9 +182,9 @@ def _Li_series(n, z):
 
         # Oddly enough, the fastest way to do this. 
         zeta_ary = jnp.concatenate((
-            jnp.array([Riemann_zeta(n - m) for m in jnp.arange(n-1)]), 
+            jnp.array([Riemann_zeta(n - m) for m in range(n-1)]), 
             jnp.array([0.]), 
-            jnp.array([Riemann_zeta(n - m) for m in jnp.arange(n, L)])
+            jnp.array([Riemann_zeta(n - m) for m in range(n, L)])
         ))
 
         zeta_series_term = jnp.sum(
