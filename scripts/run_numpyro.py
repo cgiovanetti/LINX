@@ -103,7 +103,7 @@ def run(bbn_only=True, n_steps_svi=5, n_particles_svi=1, lr=1e-3, rng_svi=152, n
         tau_n_fac = params[2]
         nuclear_rates_q = params[3:]
 
-        t_vec_ref, a_vec_ref, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, Neff_vec = thermo_model_DNeff(Delt_Neff)
+        t_vec_ref, a_vec_ref, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, Neff_vec, *_ = thermo_model_DNeff(Delt_Neff)
 
         vJax_res = abundance_model_PRIMAT_2023(
             jnp.array(rho_g_vec), 
