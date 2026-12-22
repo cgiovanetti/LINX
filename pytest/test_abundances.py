@@ -21,13 +21,13 @@ thermo_model_DNeff = BackgroundModel()
 
 
 abundance_model_PRIMAT_2018 = AbundanceModel(
-    nucl.NuclearRates(nuclear_net='key_PRIMAT_2018')
+    nucl.NuclearRates(nuclear_net='key_PRIMAT_2018'), rtol=1e-6, sampling_nTOp=150
 )
 
 
 @pytest.fixture
 def sample_inputs():
-    t_vec_ref, a_vec_ref, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, Neff_vec = thermo_model_DNeff(0.)
+    t_vec_ref, a_vec_ref, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, Neff_vec, *_ = thermo_model_DNeff(0.)
     
     return t_vec_ref, a_vec_ref, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, Neff_vec 
 
@@ -52,9 +52,7 @@ def test_abundance_model_PRIMAT_2018(sample_inputs, reference_values):
         rho_NP_vec,
         P_NP_vec,
         t_vec=t_vec_ref,
-        a_vec=a_vec_ref, 
-        rtol=1e-6,
-        sampling_nTOp=150
+        a_vec=a_vec_ref
     )
 
     # Extract variables from the result

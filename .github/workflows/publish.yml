@@ -1,31 +1,21 @@
 name: Publish to PyPI
 
-# Publishing a GitHub release (tag vX.Y.Z) uploads linx-bbn X.Y.Z to PyPI.
-# Running this workflow by hand uploads a dev build to TestPyPI instead, under the
-# project name LINX there.
+# Manual only: Actions tab -> "Publish to PyPI" -> Run workflow. Builds the
+# branch or tag chosen under "Use workflow from" (default: main) and uploads
+# linx-bbn at the version in linx/version.py.
+# Publishing the GitHub release runs "Publish to TestPyPI" first.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # hatch-vcs reads the version from the git tag
+      - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-
-      - name: Use the TestPyPI project name
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          sed -i 's/^name = "linx-bbn"$/name = "LINX"/' pyproject.toml
-          grep -q '^name = "LINX"$' pyproject.toml
 
       - name: Build sdist and wheel
         run: |
@@ -33,50 +23,19 @@ jobs:
           python -m build
           twine check --strict dist/*
 
-      - name: Smoke-test the wheel
-        run: |
-          pip install dist/*.whl
-          # Run outside the checkout so the installed package is imported, not ./linx
-          cd "$RUNNER_TEMP"
-          python -c "
-          import linx, linx.background, linx.abundances
-          from linx.nuclear import NuclearRates
-          for net in ['key_recommended', 'key_PRIMAT_2018', 'key_PRIMAT_2023', 'key_YOF']:
-              NuclearRates(nuclear_net=net)
-          print('linx imported from', linx.__file__)
-          "
-
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
 
-  publish-testpypi:
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
-    runs-on: ubuntu-latest
-    environment: testpypi
-    permissions:
-      id-token: write  # trusted publishing
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
-          skip-existing: true
-
-  publish-pypi:
-    if: github.event_name == 'release'
+  publish:
     needs: build
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write  # trusted publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/

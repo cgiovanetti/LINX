@@ -17,6 +17,9 @@ sys.path.insert(0, os.path.abspath('../linx'))
 import re
 from sphinx.util import logging
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'linx', 'version.py')) as f:
+    release = re.search(r'__version__ = "(.*)"', f.read()).group(1)
+
 logger = logging.getLogger(__name__)
 
 def format_method_summaries(app, what, name, obj, options, lines):

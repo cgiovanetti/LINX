@@ -2,3 +2,5 @@
 
 from linx.version import __version__
 from linx.utils import release_unused_memory
+from linx.background import BackgroundModel
+from linx.abundances import AbundanceModel

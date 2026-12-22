@@ -1,10 +1,8 @@
-
-import sys
-sys.path.append('..')
+import warnings
 
 import jax.numpy as jnp
 import equinox as eqx
-from diffrax import diffeqsolve, ODETerm, Tsit5, Kvaerno3, PIDController, SaveAt
+from diffrax import diffeqsolve, ODETerm, Tsit5, Kvaerno3, PIDController, SaveAt, RecursiveCheckpointAdjoint
 import interpax
 
 import linx.nuclear as nucl
@@ -15,6 +13,7 @@ import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
+from linx.root_finder import chord_root_finder
 
 class AbundanceModel(eqx.Module):
     """
@@ -42,6 +41,46 @@ class AbundanceModel(eqx.Module):
         Binding energy of each species.
     throw : bool
         Whether to raise exceptions on solver failure.
+    adjoint : diffrax adjoint
+        Adjoint used to differentiate solves.
+    rtol : float, optional
+        Relative tolerance of the abundance solver. Default is `1e-6`.
+    atol : float, optional
+        Absolute tolerance of the abundance solver. Default is `1e-9`.
+    solver : Diffrax ODE solver, optional
+        The Diffrax ODE solver for the abundances. A stiff solver is
+        recommended. Default is Kvaerno3(root_finder=chord_root_finder()).
+    max_steps : int, optional
+        Maximum number of steps taken by the abundance solver. Default is
+        `4096`. 
+    sampling_nTOp : int, optional
+        Number of points to subdivide (`T_end`, `T_start`) for the
+        neutron-proton interconversion rate interpolation table. Default
+        is `150`.
+    save_history : bool, optional
+        If `True`, calls return the full Diffrax solution instead of the
+        final yields. Default is `False`.
+    interp_method : str, optional
+        interpax interpolation method for the time and scale factor at
+        `T_start` and `T_end`, and for the pressure in `get_t` / `get_a`.
+        Default is 'linear'.
+    ta_rtol, ta_atol : float, optional
+        Tolerances of the `get_t` / `get_a` solves (time and scale factor
+        from the energy densities). Defaults are `1e-8` and `1e-10`.
+    ta_max_steps : int, optional
+        Maximum number of steps of the `get_t` / `get_a` solves. Default
+        is `4096`.
+    ta_solver : Diffrax ODE solver, optional
+        Solver of the `get_t` / `get_a` solves. Default is the Tsitouras'
+        5/4 solver.
+    QED : str, optional
+        Source of the finite-temperature QED corrections in `get_t` / 
+        `get_a`. 'tables' (default) interpolates the pretabulated 
+        pressure and its derivatives from nudec_BSM (fastest; valid for 
+        me = const.me). 'analytic' evaluates the integrals of Bennett 
+        et al. (arXiv:1911.04504) and nudec_BSM v2, with smooth 
+        derivatives at every order (recommended for second derivatives 
+        or higher). A call with a BSM `me` always uses the integrals.
     """
     nuclear_net : nucl.NuclearRates
     weak_rates : wr.WeakRates
@@ -53,23 +92,91 @@ class AbundanceModel(eqx.Module):
     species_spin : list
     species_binding_energy : list
     throw : bool
+    adjoint : type = eqx.field(static=True)
+    rtol : float
+    atol : float
+    solver : "diffrax.AbstractSolver"
+    max_steps : int
+    sampling_nTOp : int
+    save_history : bool
+    interp_method : str
+    ta_rtol : float
+    ta_atol : float
+    ta_max_steps : int
+    ta_solver : "diffrax.AbstractSolver"
+    QED : str
 
-    def __init__(self, nuclear_net, weak_rates=wr.WeakRates(), throw=True):
+    def __init__(
+        self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint,
+        rtol=1e-6, atol=1e-9, solver=Kvaerno3(root_finder=chord_root_finder()), max_steps=4096, sampling_nTOp=150, save_history=False,
+        interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, ta_max_steps=4096, ta_solver=Tsit5(), QED='tables'
+    ):
         """
         Initialize the AbundanceModel with nuclear and weak rate networks.
 
         Parameters
         ----------
-        nuclear_net : NuclearRates
+        nuclear_net : NuclearRates or str, optional
             Nuclear reaction network to be used for BBN calculations. This
-            defines which nuclear reactions are included in the evolution.
+            defines which nuclear reactions are included in the evolution.  
+            Either linx.nuclear.NuclearRates instance, or one of the following:
+            'np_only': Only n <-> p rates will be used. 
+            'key_recommended': Recommended small reaction network (see arxiv:2604.16600)
+            'key_PRIMAT_2018': PRIMAT 2018 small network rates, also used 
+            by PRyMordial. 
+            'key_YOF': YOF small network rates, also used by PRyMordial.
+            'key_PRIMAT_2023': PRIMAT 2023 rates.
+            'key_PArthENoPE': PArthENoPE rates. 
+            'full_PRIMAT_2023': PRIMAT 2023 full network rates (unverified). 
+            Defaults to 'key_recommended'.
         weak_rates : WeakRates, optional
             Weak interaction rates for neutron-proton interconversion.
             Defaults to standard WeakRates instance.
         throw : bool, optional
             If True, raise exceptions on solver failure. Default is True.
             Set to False for parameter scans where some combinations may fail.
-
+        adjoint : diffrax adjoint object, optional
+            Adjoint used to differentiate through solve objects.  Default is
+            `diffrax.RecursiveCheckpointAdjoint` (for `jax.grad`); pass 
+            `diffrax.ForwardMode` for forward mode (`jax.jvp`, `jax.jacfwd`).
+        rtol : float, optional
+            Relative tolerance of the abundance solver. Default is `1e-6`.
+        atol : float, optional
+            Absolute tolerance of the abundance solver. Default is `1e-9`.
+        solver : Diffrax ODE solver, optional
+            The Diffrax ODE solver for the abundances. A stiff solver is
+            recommended. Default is the 3rd order Kvaerno solver.
+        max_steps : int, optional
+            Maximum number of steps taken by the abundance solver. Default is
+            `4096`. 
+        sampling_nTOp : int, optional
+            Number of points to subdivide (`T_end`, `T_start`) for the
+            neutron-proton interconversion rate interpolation table. Default
+            is `150`.
+        save_history : bool, optional
+            If `True`, calls return the full Diffrax solution instead of the
+            final yields. Default is `False`.
+        interp_method : str, optional
+            interpax interpolation method for the time and scale factor at
+            `T_start` and `T_end`, and for the pressure in `get_t` / `get_a`.
+            Default is 'linear'.
+        ta_rtol, ta_atol : float, optional
+            Tolerances of the `get_t` / `get_a` solves (time and scale factor
+            from the energy densities). Defaults are `1e-8` and `1e-10`.
+        ta_max_steps : int, optional
+            Maximum number of steps of the `get_t` / `get_a` solves. Default
+            is `4096`.
+        ta_solver : Diffrax ODE solver, optional
+            Solver of the `get_t` / `get_a` solves. Default is the Tsitouras'
+            5/4 solver.
+        QED : str, optional
+            Source of the finite-temperature QED corrections in `get_t` / 
+            `get_a`. 'tables' (default) interpolates the pretabulated 
+            pressure and its derivatives from nudec_BSM (fastest; valid for 
+            me = const.me). 'analytic' evaluates the integrals of Bennett 
+            et al. (arXiv:1911.04504) and nudec_BSM v2, with smooth 
+            derivatives at every order (recommended for second derivatives 
+            or higher). A call with a BSM `me` always uses the integrals.
         Notes
         -----
         This constructor initializes the species dictionary, atomic properties
@@ -78,9 +185,27 @@ class AbundanceModel(eqx.Module):
         Li6, Li7, Li8, Be7, He6, B8).
         """
 
+        if isinstance(nuclear_net, str):
+            nuclear_net = nucl.NuclearRates(nuclear_net=nuclear_net)
+
         self.nuclear_net = nuclear_net
         self.weak_rates = weak_rates
         self.throw = throw
+        self.adjoint = adjoint
+        self.rtol = rtol
+        self.atol = atol
+        self.solver = solver
+        self.max_steps = max_steps
+        self.sampling_nTOp = sampling_nTOp
+        self.save_history = save_history
+        self.interp_method = interp_method
+        self.ta_rtol = ta_rtol
+        self.ta_atol = ta_atol
+        self.ta_max_steps = ta_max_steps
+        self.ta_solver = ta_solver
+        if QED not in ('tables', 'analytic'):
+            raise ValueError(f"QED must be 'tables' or 'analytic', got {QED!r}")
+        self.QED = QED
 
         self.species_dict = {
             0:'n', 1:'p', 2:'d', 3:'t', 4:'He3', 5:'a', 6:'Li7', 7:'Be7', 
@@ -125,10 +250,9 @@ class AbundanceModel(eqx.Module):
         eta_fac=jnp.asarray(1.), tau_n_fac = jnp.asarray(1.), 
         nuclear_rates_q=None, me = const.me,
         xi_nu=jnp.asarray(0.),
-        Y_i=None, T_start=None, T_end=None, sampling_nTOp=150, 
-        rtol=1e-6, atol=1e-9, solver=Kvaerno3(),
-        max_steps=4096,
-        save_history=False
+        Y_i=None, T_start=None, T_end=None, sampling_nTOp=None, 
+        rtol=None, atol=None, solver=None,
+        max_steps=None, save_history=None
     ):
         """
         Calculate BBN abundance. 
@@ -173,22 +297,9 @@ class AbundanceModel(eqx.Module):
             Temperature in MeV to start integration. Must specify `Y_i` and `T_end` if not `None`, otherwise `const.T_start` used. 
         T_end : float
             Temperature in MeV to end integration. 
-        sampling_nTOp : int
-            Number of points to subdivide (`T_end`, `T_start`) for neutron-proton interconversion rate interpolation table. 
-        rtol : float, optional
-            Relative tolerance of the abundance solver. Default is `1e-4`. 
-        atol : float, optional
-            Absolute tolerance of the abundance solver. Default is `1e-9`. 
-        max_steps : int, optional
-            Maximum number of steps taken by the solver. Default is `4096`. 
-            Increasing this slows down the code, while decreasing this could 
-            mean that the solver cannot complete the solution. 
-        solver : Diffrax ODE solver 
-            The Diffrax ODE solver to use. A stiff solver is recommended. 
-            Default is the 3rd order Kvaerno solver. 
-        save_history : bool
-            If `True`, full solution is returned with temperature and time 
-            abscissa.
+        sampling_nTOp, rtol, atol, max_steps, solver, save_history : optional
+            Deprecated; set them in `AbundanceModel(...)` instead. For now, if given,
+            they override the model's values for this call.
 
         Returns
         -------
@@ -198,6 +309,19 @@ class AbundanceModel(eqx.Module):
         """
 
         print('Compiling abundance model...')
+
+        if any(x is not None for x in (sampling_nTOp, rtol, atol, solver, max_steps, save_history)):
+            warnings.warn(
+                "Passing sampling_nTOp, rtol, atol, solver, max_steps or save_history "
+                "to AbundanceModel.__call__ is deprecated and will be removed in a "
+                "future release; pass them to AbundanceModel(...) instead.", FutureWarning
+            )
+        sampling_nTOp = self.sampling_nTOp if sampling_nTOp is None else sampling_nTOp
+        rtol = self.rtol if rtol is None else rtol
+        atol = self.atol if atol is None else atol
+        solver = self.solver if solver is None else solver
+        max_steps = self.max_steps if max_steps is None else max_steps
+        save_history = self.save_history if save_history is None else save_history
 
         if Y_i is not None: 
             if T_start is None: 
@@ -213,10 +337,10 @@ class AbundanceModel(eqx.Module):
             )
 
         if t_vec is None: 
-            t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec)
+            t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
 
         if a_vec is None: 
-            a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec)
+            a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
 
         if T_start is None: 
 
@@ -249,7 +373,7 @@ class AbundanceModel(eqx.Module):
                 jnp.log(T_start),
                 log_T_g_sorted,
                 log_a_sorted,
-                method='linear',
+                method=self.interp_method,
                 extrap=True
             )
         )
@@ -259,7 +383,7 @@ class AbundanceModel(eqx.Module):
                 jnp.log(T_start),
                 log_T_g_sorted,
                 log_t_sorted,
-                method='linear',
+                method=self.interp_method,
                 extrap=True
             )
         )
@@ -269,7 +393,7 @@ class AbundanceModel(eqx.Module):
                 jnp.log(T_end),
                 log_T_g_sorted,
                 log_t_sorted,
-                method='linear',
+                method=self.interp_method,
                 extrap=True
             )
         )
@@ -326,7 +450,8 @@ class AbundanceModel(eqx.Module):
                 rtol=rtol, atol=atol,
             ),
             max_steps=max_steps,
-            throw=self.throw
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
 
         if save_history: 
@@ -336,7 +461,7 @@ class AbundanceModel(eqx.Module):
             return Y_f
 
     @eqx.filter_jit
-    def get_t(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec):
+    def get_t(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me):
         """ 
         Time elapsed. 
 
@@ -350,6 +475,8 @@ class AbundanceModel(eqx.Module):
             Energy density of all new physics fluids. 
         P_NP_vec : array
             Pressure of all new physics fluids. 
+        me : float, optional
+            Electron mass in MeV.  Defaults to `const.me`.
 
         Returns
         -------
@@ -362,10 +489,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
         )
 
-        P_tot_vec = p_EM_std_v(T_g_vec) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)
@@ -381,7 +508,7 @@ class AbundanceModel(eqx.Module):
                     jnp.log(rho_tot),
                     log_rho_sorted,
                     log_P_sorted,
-                    method='linear',
+                    method=self.interp_method,
                     extrap=True
                 )
             )
@@ -396,19 +523,20 @@ class AbundanceModel(eqx.Module):
         rho_tot_fin  = rho_tot_vec[-1]
 
         sol_t = diffeqsolve(
-            ODETerm(dt_prime), Tsit5(),
+            ODETerm(dt_prime), self.ta_solver,
             t0=rho_tot_init, t1=rho_tot_fin,
             y0=1. / (2 * thermo.Hubble(rho_tot_init)),
-            dt0=None, max_steps=4096,
+            dt0=None, max_steps=self.ta_max_steps,
             saveat=SaveAt(ts=rho_tot_vec),
-            stepsize_controller=PIDController(rtol=1e-8, atol=1e-10),
-            throw=self.throw
+            stepsize_controller=PIDController(rtol=self.ta_rtol, atol=self.ta_atol),
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
 
         return sol_t.ys
 
     @eqx.filter_jit
-    def get_a(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec): 
+    def get_a(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me): 
         """ 
         Scale factor. 
 
@@ -423,6 +551,8 @@ class AbundanceModel(eqx.Module):
             Energy density of all new physics fluids. 
         P_NP_vec : array
             Pressure of all new physics fluids. 
+        me : float, optional
+            Electron mass in MeV.  Defaults to `const.me`.
 
         Returns
         -------
@@ -438,10 +568,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
         )  
 
-        P_tot_vec = p_EM_std_v(T_g_vec) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)
@@ -457,12 +587,12 @@ class AbundanceModel(eqx.Module):
                     jnp.log(rho_tot),
                     log_rho_sorted,
                     log_P_sorted,
-                    method='linear',
+                    method=self.interp_method,
                     extrap=True
                 )
             )
 
-        def dlna_prime(rho_tot, t, args): 
+        def dlna_prime(rho_tot, y, args): 
 
             return 1. / (-3. * (rho_tot + P_tot(rho_tot)))
         
@@ -471,12 +601,13 @@ class AbundanceModel(eqx.Module):
 
         # a_0 = 1 arbitrarily, will rescale later.
         sol_lna = diffeqsolve(
-            ODETerm(dlna_prime), Tsit5(),
+            ODETerm(dlna_prime), self.ta_solver,
             t0=rho_tot_init, t1=rho_tot_fin,
-            y0=0., dt0=None, max_steps=4096,
+            y0=0., dt0=None, max_steps=self.ta_max_steps,
             saveat=SaveAt(ts=rho_tot_vec),
-            stepsize_controller=PIDController(rtol=1e-8, atol=1e-10),
-            throw=self.throw
+            stepsize_controller=PIDController(rtol=self.ta_rtol, atol=self.ta_atol),
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
 
         a_fin = const.T0CMB / T_g_vec[-1] 

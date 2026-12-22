@@ -50,7 +50,7 @@ class NuclearRates(eqx.Module):
     bkwrd_reaction_by_particle : dict
 
     def __init__(
-        self, reactions=None, nuclear_net=None, interp_type='linear',
+        self, reactions=None, nuclear_net='key_recommended', interp_type='linear',
         max_i_species=None
     ):
         """
@@ -60,17 +60,18 @@ class NuclearRates(eqx.Module):
         ----------
         reactions : list of Reaction
             Reactions to be considered in the nuclear net. 
-        nuclear_net : str
-            Used for fixed networks, choices are: 
+        nuclear_net : str, optional
+            Used for fixed networks (ignored if `reactions` is specified).
+            Defaults to 'key_recommended'.  Choices are: 
             'np_only': Only n <-> p rates will be used. 
-            'key_recommended': Recommended small reaction network (PRIMAT2023 + new npdg)
+            'key_recommended': Recommended small reaction network (see arxiv:2604.16600)
             'key_PRIMAT_2018': PRIMAT 2018 small network rates, also used 
             by PRyMordial. 
             'key_YOF': YOF small network rates, also used by 
             PRyMordial.
-            'key_PRIMAT_2023': PRIMAT 2022 rates.
+            'key_PRIMAT_2023': PRIMAT 2023 rates.
             'key_PArthENoPE': PArthENoPE rates. 
-            'full_PRIMAT_2022': PRIMAT 2022 full network rates (unverified). 
+            'full_PRIMAT_2023': PRIMAT 2023 full network rates (unverified). 
         interp_type : str
             Interpolation type for nuclear rates with spline data. Either 
             'linear' or 'log'. 
@@ -278,7 +279,6 @@ class NuclearRates(eqx.Module):
             dY/dt in s^-1. Same dimensions as Y. 
         """
         
-        dYdt_vec = jnp.zeros(len(Y))
         Y_prod_frwrd = 1. 
         Y_prod_bkwrd = 1. 
         for i in self.in_states[rxn]: 
@@ -286,31 +286,24 @@ class NuclearRates(eqx.Module):
         for j in self.out_states[rxn]: 
             Y_prod_bkwrd *= Y[j] 
 
-        for i in self.in_states[rxn]: 
-            dYdt_vec = dYdt_vec.at[i].add(
-                - self.frwrd_symmetry_fac[rxn]
+        frwrd_term =  (
+            self.frwrd_symmetry_fac[rxn]
                 * rhoBBN**(len(self.in_states[rxn])-1)
                 * Y_prod_frwrd * frwrd_rate_param 
             )
-            dYdt_vec = dYdt_vec.at[i].add(
-                + self.bkwrd_symmetry_fac[rxn] 
+        bkwrd_term = (
+            self.bkwrd_symmetry_fac[rxn] 
                 * rhoBBN**(len(self.out_states[rxn])-1)
                 * Y_prod_bkwrd * bkwrd_rate_param
             )
-
+        dYdt = [jnp.zeros(())] * len(Y)
+        for i in self.in_states[rxn]:
+            dYdt[i] = dYdt[i] - frwrd_term + bkwrd_term
         for j in self.out_states[rxn]: 
-            dYdt_vec = dYdt_vec.at[j].add(
-                + self.frwrd_symmetry_fac[rxn]
-                * rhoBBN**(len(self.in_states[rxn])-1)
-                * Y_prod_frwrd * frwrd_rate_param 
-            )
-            dYdt_vec = dYdt_vec.at[j].add(
-                - self.bkwrd_symmetry_fac[rxn] 
-                * rhoBBN**(len(self.out_states[rxn])-1)
-                * Y_prod_bkwrd * bkwrd_rate_param
-            )
-
-        return dYdt_vec
+            dYdt[j] = dYdt[j] + frwrd_term - bkwrd_term
+        # avoid small kernels from scatter terms (.at.add) and just
+        # stack instead
+        return jnp.stack(dYdt)
     
     def populate(self, network): 
         """

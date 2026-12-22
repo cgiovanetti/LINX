@@ -1,10 +1,12 @@
+import warnings
+
 import jax
 import jax.numpy as jnp
 from jax import vmap
 
 import equinox as eqx
 
-from diffrax import diffeqsolve, ODETerm, Tsit5, PIDController, SaveAt, Event
+from diffrax import diffeqsolve, ODETerm, Tsit5, PIDController, SaveAt, Event, RecursiveCheckpointAdjoint
 
 import linx.thermo as thermo
 import linx.const as const 
@@ -31,15 +33,31 @@ class BackgroundModel(eqx.Module):
         Whether to use leading order QED correction. Default is `True`.
     NLO : bool, optional
         Whether to use next-to-leading order QED correction. Default is True.
+    QED : str, optional
+        Source of the finite-temperature QED corrections. 'tables' (default) interpolates 
+        the pretabulated pressure and its derivatives from nudec_BSM (fastest; valid for 
+        me = const.me). 'analytic' evaluates the integrals of Bennett et al. 
+        (arXiv:1911.04504) and nudec_BSM v2, with smooth derivatives at every order 
+        (recommended for second derivatives or higher). A call with a BSM `me` always 
+        uses the integrals.
     max_steps : int, optional
         Max number of steps for background solve.  Default is 512.
     n_out: int, optional
         Number of points log-spaced on interpolation grid of thermodynamics solution.  
         Default is 512.  It is recommended you raise this to 1024 or more if you need
         LINX gradients.
+    rtol : float, optional
+        Relative tolerance of the background solver. Default is `1e-8`.
+    atol : float, optional
+        Absolute tolerance of the background solver. Default is `1e-10`.
+    solver : Diffrax ODE solver, optional
+        The Diffrax ODE solver to use. Default is the Tsitouras' 5/4 solver.    
     throw : bool, optional
         Whether to raise exceptions on solver failure. Default is `True`.
         Set to `False` for parameter scans where some combinations may fail.
+    adjoint : diffrax adjoint object, optional
+        Adjoint used to differentiate the solve. Default is
+        `diffrax.RecursiveCheckpointAdjoint` (reverse mode).
     """
 
     decoupled : bool
@@ -49,9 +67,14 @@ class BackgroundModel(eqx.Module):
     NLO : bool
     max_steps : int
     n_out : int
+    rtol : float
+    atol : float
+    solver : "diffrax.AbstractSolver"
     throw : bool
+    adjoint : type = eqx.field(static=True)
+    QED : str
 
-    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512): 
+    def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint, rtol=1e-8, atol=1e-10, solver=Tsit5(), QED='tables'):
 
         """
         Initialize the BackgroundModel with thermodynamic options.
@@ -75,10 +98,30 @@ class BackgroundModel(eqx.Module):
             Number of log-spaced points on interpolation grid of thermodynamics solution.  
             Default is 512.  It is recommended you raise this to 1024 or more if you need
             LINX gradients.
+        rtol : float, optional
+            Relative tolerance of the background solver. Default is `1e-8`.
+        atol : float, optional
+            Absolute tolerance of the background solver. Default is `1e-10`.
+        solver : Diffrax ODE solver, optional
+            The Diffrax ODE solver to use. A stiff solver is recommended. 
+            Default is the Tsitouras' 5/4 solver. 
         throw : bool, optional
             If True, raise exceptions on solver failure. Default is True.
             Set to False for parameter scans where some combinations may fail.
+        adjoint : diffrax adjoint, optional
+            Adjoint used to differentiate through solve objects.  Default is
+            `diffrax.RecursiveCheckpointAdjoint` (for `jax.grad`); pass 
+            `diffrax.ForwardMode` for forward mode (`jax.jvp`, `jax.jacfwd`).
+        QED : str, optional
+            Source of the finite-temperature QED corrections. 'tables' (default) interpolates 
+            the pretabulated pressure and its derivatives from nudec_BSM (fastest; valid for 
+            me = const.me). 'analytic' evaluates the integrals of Bennett et al. 
+            (arXiv:1911.04504) and nudec_BSM v2, with smooth derivatives at every order 
+            (recommended for second derivatives or higher). A call with a BSM `me` always 
+            uses the integrals.
         """
+        if QED not in ('tables', 'analytic'):
+            raise ValueError(f"QED must be 'tables' or 'analytic', got {QED!r}")
 
         self.decoupled = decoupled
         self.use_FD = use_FD
@@ -87,34 +130,38 @@ class BackgroundModel(eqx.Module):
         self.NLO = NLO
         self.max_steps = max_steps
         self.n_out = n_out
+        self.rtol = rtol
+        self.atol = atol
+        self.solver = solver
         self.throw = throw
+        self.adjoint = adjoint
+        self.QED = QED
 
     @eqx.filter_jit
     def __call__(
-        self, Delt_Neff_init, T_start=const.T_start, 
-        T_end=const.T_end,  me=const.me, rtol=1e-8, atol=1e-10,
-        solver=Tsit5(),
+        self, Delt_Neff_init=0., T_start=const.T_start, 
+        T_end=const.T_end,  me=const.me, rtol=None, atol=None,
+        solver=None,
     ): 
         """ Calculate thermodynamics given an initial :math:`\\Delta N_\\mathrm{eff}`.
 
         Parameters
         ----------
-        Delt_Neff_init : float
+        Delt_Neff_init : float, optional
             Initial :math:`\\Delta N_\\mathrm{eff}`.  Can be positive or negative.  
-        T_EM_init : float, optional
+            Default is 0 (no extra radiation).
+        T_start : float, optional
             Initial EM (and neutrino) temperature. Default is `const.T_start`. 
-        T_EM_end : float, optional
+        T_end : float, optional
             Final EM temperature to terminate integration at. Default is
             `const.T_end`. 
         me : float, optional
             Electron mass in MeV.  Defaults to `const.me`.
-        rtol : float, optional
-            Relative tolerance of the abundance solver. Default is `1e-8`.  
-        atol : float, optional
-            Absolute tolerance of the abundance solver. Default is `1e-10`. 
-        solver : Diffrax ODE solver 
-            The Diffrax ODE solver to use. A stiff solver is recommended. 
-            Default is the Tsitouras' 5/4 solver. 
+        rtol, atol, solver : optional
+            Deprecated relative and absolute tolerance of the background solver, 
+            or Diffrax ODE solver to use.  Set these during initialization.  For 
+            now, these override the model's values for this call, but will trigger
+            recompilation.
 
         Returns
         -------
@@ -143,7 +190,15 @@ class BackgroundModel(eqx.Module):
 
         print('Compiling thermodynamics model...')
 
-
+        if rtol is not None or atol is not None or solver is not None:
+            warnings.warn(
+                "Passing rtol, atol or solver to BackgroundModel.__call__ is "
+                "deprecated and will be removed in a future release; pass them "
+                "to BackgroundModel(...) instead.", FutureWarning
+            )
+        rtol = self.rtol if rtol is None else rtol
+        atol = self.atol if atol is None else atol
+        solver = self.solver if solver is None else solver
 
         lna_init = 0. 
         T_EM_init = T_start
@@ -175,10 +230,9 @@ class BackgroundModel(eqx.Module):
                 rtol=rtol, atol=atol
             ), 
             max_steps=self.max_steps,
-            throw=self.throw
+            throw=self.throw,
+            adjoint=self.adjoint()
         )
-
-        
 
         t_vec = jnp.exp(jnp.linspace(
             jnp.log(sol.ts[0]), jnp.log(sol.ts[-1]), self.n_out
@@ -211,7 +265,7 @@ class BackgroundModel(eqx.Module):
 
         T_g_vec  = thermo.T_g(rho_g_vec)
         rho_tot_vec = (
-            thermo.rho_EM_std_v(T_g_vec) + 3 * rho_nu_vec + rho_extra_vec 
+            thermo.rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_extra_vec 
         ) 
 
         Neff_vec = thermo.N_eff(rho_tot_vec, rho_g_vec)
@@ -243,9 +297,9 @@ class BackgroundModel(eqx.Module):
         lna, T_g, T_nue, T_numt, mu_nue, mu_numt = Y
         lna_init, rho_extra_init, me = args
 
-        rho_EM = thermo.rho_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
-        rho_plus_p_EM = thermo.rho_plus_p_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
-        drho_EM_dT_g = thermo.drho_EM_dT_g_std(T_g, me=me, LO=self.LO, NLO=self.NLO)
+        rho_EM = thermo.rho_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO, QED=self.QED)
+        rho_plus_p_EM = thermo.rho_plus_p_EM_std(T_g, me=me, LO=self.LO, NLO=self.NLO, QED=self.QED)
+        drho_EM_dT_g = thermo.drho_EM_dT_g_std(T_g, me=me, LO=self.LO, NLO=self.NLO, QED=self.QED)
 
         #rho_nu = 3*thermo.rho_nue_std(T_nu, mu_nue)
 
