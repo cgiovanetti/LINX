@@ -7,7 +7,7 @@ import interpax
 
 import linx.nuclear as nucl
 import linx.const as const 
-from linx.const import ma, me, mn, mp
+from linx.const import ma, mn, mp
 import linx.weak_rates as wr
 import linx.background as bg
 from linx.utils.tables import background_output, abundance_output
@@ -471,8 +471,6 @@ class AbundanceModel(eqx.Module):
 
         if save_history: 
             Y_f = jnp.array(sol.evaluate(t_end))
-            # Y_f = jnp.array(sol.ys).flatten()
-
         else: 
             Y_f = jnp.array(sol.ys).flatten()
         return abundance_output(t_vec,
