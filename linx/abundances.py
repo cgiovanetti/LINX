@@ -1,5 +1,3 @@
-import warnings
-
 import jax.numpy as jnp
 import equinox as eqx
 from diffrax import diffeqsolve, ODETerm, Tsit5, Kvaerno3, PIDController, SaveAt, RecursiveCheckpointAdjoint
@@ -11,12 +9,16 @@ from linx.const import ma, mn, mp
 import linx.weak_rates as wr
 import linx.background as bg
 from linx.utils.tables import background_output, abundance_output
+from linx.utils.deprecation import _REGISTRY, warn_deprecated
 import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.utils.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
 from linx.utils.root_finder import chord_root_finder
 from linx.utils.memory_and_compile import cast_floats
+
+_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (positional energy densities)", "1.2.0"))
+_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (solver settings)", "1.2.0"))
 
 
 class AbundanceModel(eqx.Module):
@@ -324,10 +326,9 @@ class AbundanceModel(eqx.Module):
         print('Compiling abundance model...')
 
         if any(x is not None for x in (sampling_nTOp, rtol, atol, solver, max_steps, save_history)):
-            warnings.warn(
+            warn_deprecated(
                 "Passing sampling_nTOp, rtol, atol, solver, max_steps or save_history "
-                "to AbundanceModel.__call__ is deprecated and will be removed in a "
-                "future release; pass them to AbundanceModel(...) instead.", FutureWarning
+                "to AbundanceModel.__call__", "0.2.0", "1.1.0", "AbundanceModel(...)"
             )
         sampling_nTOp = self.sampling_nTOp if sampling_nTOp is None else sampling_nTOp
         rtol = self.rtol if rtol is None else rtol
@@ -348,6 +349,15 @@ class AbundanceModel(eqx.Module):
             nuclear_rates_q = jnp.array(
                 [0. for _ in self.nuclear_net.reactions]
             )
+
+        slots = [bg_output, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, a_vec, t_vec]
+        empty = [i for i, x in enumerate(slots) if x is None]
+        if eqx.is_array(bg_output) and empty:
+            warn_deprecated("Passing energy densities to AbundanceModel.__call__ by position", 
+                            "1.0.0", "1.2.0", "bg_output or keywords (rho_g_vec=..., ...)")
+            del slots[empty[0]]
+            rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, a_vec, t_vec = slots
+            bg_output = None
 
         core = (rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec)
         output_passed = all(x is None for x in (*core, a_vec, t_vec))
@@ -528,6 +538,8 @@ class AbundanceModel(eqx.Module):
                                 Y_f[10]/Y_f[1], # 8Li/H
                                 Y_f[11]/Y_f[1], # 8Be/H
                                 Y_f[12]/Y_f[1], # 8B/H
+
+                                Y_f # all yields
                                 )
 
     @eqx.filter_jit

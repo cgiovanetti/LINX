@@ -1,10 +1,11 @@
 import os
-import warnings
 
 import numpy as np
 
 import jax.numpy as jnp
 import equinox as eqx
+
+from linx.utils.deprecation import deprecated
 
 file_dir = os.path.dirname(__file__)
 
@@ -162,6 +163,7 @@ class Reaction(eqx.Module):
             raise TypeError('Must include spline data points or analytic '
                             'function for rates.')
 
+    @deprecated("0.2.0", "1.1.0", "table = frwrd_rate_table(q), frwrd_rate_from_table(T, table)")
     @eqx.filter_jit
     def frwrd_rate_param(self, T, p):
         """
@@ -189,9 +191,6 @@ class Reaction(eqx.Module):
         The rate here is either <sigma v> or <sigma v^2> divided by 
         (1 amu)^(N_in-1)) for each reaction, units (cm^3/s/g or cm^6/s/g^2). 
         """
-        warnings.warn('Reaction.frwrd_rate_param is deprecated.  '
-        'Use table = frwrd_rate_table(q), frwrd_rate_from_table(T, table) instead.',
-        FutureWarning, stacklevel=2)
 
         T9 = T*1e-9
 
@@ -275,6 +274,7 @@ class Reaction(eqx.Module):
         else:
             return self.frwrd_rate_param_func(T,table) # analytic
 
+    @deprecated("0.2.0", "1.1.0", "table = frwrd_rate_table(q), bkwrd_rate_from_table(T, table)")
     @eqx.filter_jit
     def bkwrd_rate_param(self, T, p): 
         """
@@ -302,9 +302,7 @@ class Reaction(eqx.Module):
         The rate here is either <sigma v> or <sigma v^2> divided by 
         (1 amu)^(N_in-1)) for each reaction, units (cm^3/s/g or cm^6/s/g^2). 
         """
-        warnings.warn('Reaction.bkwrd_rate_param is deprecated.  '
-        'Use table = frwrd_rate_table(q), bkwrd_rate_from_table(T, table) instead.',
-        FutureWarning, stacklevel=2)
+
         T9 = T*1e-9
 
         return self.alpha*T9**self.beta*jnp.exp(self.gamma/T9) * (

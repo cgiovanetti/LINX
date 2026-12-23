@@ -1,5 +1,3 @@
-import warnings
-
 import jax
 import jax.numpy as jnp
 from jax import vmap
@@ -12,6 +10,9 @@ import linx.thermo as thermo
 import linx.const as const 
 from linx.utils.tables import background_output
 from linx.utils.memory_and_compile import cast_floats
+from linx.utils.deprecation import _REGISTRY, warn_deprecated
+
+_REGISTRY.append(("linx.background.BackgroundModel.__call__ (solver settings)", "1.1.0"))
 
 rho_massless_BE_v = vmap(
     thermo.rho_massless_BE, in_axes=(0, None, None)
@@ -192,10 +193,9 @@ class BackgroundModel(eqx.Module):
         print('Compiling thermodynamics model...')
 
         if rtol is not None or atol is not None or solver is not None:
-            warnings.warn(
-                "Passing rtol, atol or solver to BackgroundModel.__call__ is "
-                "deprecated and will be removed in a future release; pass them "
-                "to BackgroundModel(...) instead.", FutureWarning
+            warn_deprecated(
+                "Passing rtol, atol or solver to BackgroundModel.__call__", 
+                "0.2.0", "1.1.0", "BackgroundModel(...)"
             )
         rtol = self.rtol if rtol is None else rtol
         atol = self.atol if atol is None else atol
