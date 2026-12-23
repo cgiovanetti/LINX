@@ -109,7 +109,6 @@ class AbundanceModel(eqx.Module):
     ta_solver : "diffrax.AbstractSolver"
     QED : str
 
-    # TODO: fix compile on import
     def __init__(
         self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, 
         adjoint=RecursiveCheckpointAdjoint, rtol=1e-6, atol=1e-9, solver=Kvaerno3(root_finder=chord_root_finder()), 
@@ -245,7 +244,7 @@ class AbundanceModel(eqx.Module):
 
     @eqx.filter_jit
     def __call__(
-        self, bg_output = bg.BackgroundModel()(), rho_g_vec=None, rho_nu_vec=None, rho_NP_vec=None, 
+        self, bg_output = None, rho_g_vec=None, rho_nu_vec=None, rho_NP_vec=None, 
         P_NP_vec=None, a_vec=None, t_vec=None, 
         eta_fac=jnp.asarray(1.), tau_n_fac = jnp.asarray(1.), 
         nuclear_rates_q=None, me = const.me,
@@ -260,8 +259,8 @@ class AbundanceModel(eqx.Module):
         Parameters
         ----------
         bg_output : background_output, optional
-            Output of a `BackgroundModel` call. Defaults to `BackgroundModel()()` 
-            (`Delta_Neff_init`=0); not used if thermodynamics vectors are not `None`.
+            Output of a `BackgroundModel` call. Defaults to None to use 
+            `Delta_Neff_init`=0; not used if thermodynamics vectors are not `None`.
         rho_g_vec : array, optional
             Energy density of photons in MeV^4.  Overwrites bg_output if passed.
         rho_nu_vec : array, optional
@@ -364,6 +363,8 @@ class AbundanceModel(eqx.Module):
             if a_vec is None: 
                 a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
         else:
+            if bg_output is None: 
+                bg_output = bg.BackgroundModel()()
             rho_g_vec = bg_output.rho_g_vec
             rho_nu_vec = bg_output.rho_nu_vec
             rho_NP_vec = bg_output.rho_extra_vec

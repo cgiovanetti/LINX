@@ -258,8 +258,13 @@ class BackgroundModel(eqx.Module):
         ) 
 
         Neff_vec = thermo.N_eff(rho_tot_vec, rho_g_vec)
-        
 
+        # as arrays, so AbundanceModel does not recompile for each new value
+        Delt_Neff_init = jnp.asarray(Delt_Neff_init, dtype=float)
+        T_start = jnp.asarray(T_start, dtype=float)
+        T_end = jnp.asarray(T_end, dtype=float)
+        me = jnp.asarray(me, dtype=float)
+        
         return background_output(self.decoupled,
                                 self.use_FD,
                                 self.collision_me,
