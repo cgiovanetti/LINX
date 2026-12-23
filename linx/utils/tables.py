@@ -32,15 +32,15 @@ class background_output(eqx.Module):
     a_vec : jnp.array
     rho_g_vec : jnp.array
     rho_nu_vec : jnp.array
-    rho_extra_vec : jnp.array
-    P_extra_vec : jnp.array 
+    rho_inert_vec : jnp.array
+    P_inert_vec : jnp.array 
     Neff_vec : jnp.array
     Neff : float
 
     # deprecation warning for the old tuple returns
     def _as_tuple(self):
         return (self.t_vec, self.a_vec, self.rho_g_vec, self.rho_nu_vec,
-                self.rho_extra_vec, self.P_extra_vec, self.Neff_vec)
+                self.rho_inert_vec, self.P_inert_vec, self.Neff_vec)
 
     @deprecated("1.0.0", "1.2.0", _BACKGROUND_FIELDS)
     def __iter__(self):
@@ -63,8 +63,8 @@ class abundance_output(eqx.Module):
     a_vec : jnp.array
     rho_g_vec : jnp.array
     rho_nu_vec : jnp.array
-    rho_extra_vec : jnp.array
-    P_extra_vec : jnp.array 
+    rho_inert_vec : jnp.array
+    P_inert_vec : jnp.array 
     Neff_vec : jnp.array
     Neff : float
 

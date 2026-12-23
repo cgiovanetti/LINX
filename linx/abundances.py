@@ -247,8 +247,8 @@ class AbundanceModel(eqx.Module):
     @cast_floats
     @eqx.filter_jit
     def __call__(
-        self, bg_output = None, rho_g_vec=None, rho_nu_vec=None, rho_NP_vec=None, 
-        P_NP_vec=None, a_vec=None, t_vec=None, 
+        self, bg_output = None, rho_g_vec=None, rho_nu_vec=None, rho_inert_vec=None, 
+        P_inert_vec=None, a_vec=None, t_vec=None, 
         eta_fac=jnp.asarray(1., dtype=float), tau_n_fac=jnp.asarray(1., dtype=float), 
         nuclear_rates_q=None, me = const.me,
         xi_nu=jnp.asarray(0., dtype=float),
@@ -270,10 +270,10 @@ class AbundanceModel(eqx.Module):
             Energy density of a single neutrino species in MeV^4 
             (all neutrinos assumed to have the same temperature). Overwrites bg_output 
             if passed.
-        rho_NP_vec : array, optional
+        rho_inert_vec : array, optional
             Energy density of all new physics particles in MeV^4. Overwrites bg_output 
             if passed.
-        P_NP_vec : array, optional
+        P_inert_vec : array, optional
             Pressure of all new physics particles in MeV^4. Overwrites bg_output if 
             passed.
         a_vec : array, optional
@@ -350,36 +350,36 @@ class AbundanceModel(eqx.Module):
                 [0. for _ in self.nuclear_net.reactions]
             )
 
-        slots = [bg_output, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, a_vec, t_vec]
+        slots = [bg_output, rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, a_vec, t_vec]
         empty = [i for i, x in enumerate(slots) if x is None]
         if eqx.is_array(bg_output) and empty:
             warn_deprecated("Passing energy densities to AbundanceModel.__call__ by position", 
                             "1.0.0", "1.2.0", "bg_output or keywords (rho_g_vec=..., ...)")
             del slots[empty[0]]
-            rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, a_vec, t_vec = slots
+            rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, a_vec, t_vec = slots
             bg_output = None
 
-        core = (rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec)
+        core = (rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec)
         output_passed = all(x is None for x in (*core, a_vec, t_vec))
         if not output_passed and any(x is None for x in core):
             raise TypeError(
-                'Passing any of rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, '
+                'Passing any of rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, '
                 'a_vec or t_vec requires passing all of rho_g_vec, rho_nu_vec, '
-                'rho_NP_vec and P_NP_vec'
+                'rho_inert_vec and P_inert_vec'
             )
         if not output_passed:
             if t_vec is None: 
-                t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+                t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=me)
 
             if a_vec is None: 
-                a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+                a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=me)
         else:
             if bg_output is None: 
                 bg_output = bg.BackgroundModel()()
             rho_g_vec = bg_output.rho_g_vec
             rho_nu_vec = bg_output.rho_nu_vec
-            rho_NP_vec = bg_output.rho_extra_vec
-            P_NP_vec = bg_output.P_extra_vec
+            rho_inert_vec = bg_output.rho_inert_vec
+            P_inert_vec = bg_output.P_inert_vec
             t_vec = bg_output.t_vec
             a_vec = bg_output.a_vec
 
@@ -505,8 +505,8 @@ class AbundanceModel(eqx.Module):
                                 a_vec,
                                 rho_g_vec,
                                 rho_nu_vec,
-                                rho_NP_vec,
-                                P_NP_vec,
+                                rho_inert_vec,
+                                P_inert_vec,
                                 bg_output.Neff_vec if output_passed else None,
                                 bg_output.Neff if output_passed else None,
                                 
@@ -541,7 +541,7 @@ class AbundanceModel(eqx.Module):
                                 )
 
     @eqx.filter_jit
-    def get_t(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me):
+    def get_t(self, rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=const.me):
         """ 
         Time elapsed. 
 
@@ -551,9 +551,9 @@ class AbundanceModel(eqx.Module):
             Energy density of photons. 
         rho_nu_vec : array
             Energy density of one species of neutrinos (assumed identical for all species). 
-        rho_NP_vec : array
+        rho_inert_vec : array
             Energy density of all new physics fluids. 
-        P_NP_vec : array
+        P_inert_vec : array
             Pressure of all new physics fluids. 
         me : float, optional
             Electron mass in MeV.  Defaults to `const.me`.
@@ -569,10 +569,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_inert_vec 
         )
 
-        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_inert_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)
@@ -616,7 +616,7 @@ class AbundanceModel(eqx.Module):
         return sol_t.ys
 
     @eqx.filter_jit
-    def get_a(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me): 
+    def get_a(self, rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=const.me): 
         """ 
         Scale factor. 
 
@@ -627,9 +627,9 @@ class AbundanceModel(eqx.Module):
         rho_nu_vec : array
             Energy density of one species of neutrinos (assumed identical for 
             all species). 
-        rho_NP_vec : array
+        rho_inert_vec : array
             Energy density of all new physics fluids. 
-        P_NP_vec : array
+        P_inert_vec : array
             Pressure of all new physics fluids. 
         me : float, optional
             Electron mass in MeV.  Defaults to `const.me`.
@@ -648,10 +648,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_inert_vec 
         )  
 
-        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_inert_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)

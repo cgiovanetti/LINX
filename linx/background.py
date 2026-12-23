@@ -179,7 +179,7 @@ class BackgroundModel(eqx.Module):
             Energy density of photons in MeV^4 at each point in time.
         rho_nu_vec : array_like
             Energy density of one species of neutrinos in MeV^4 at each point in time.
-        rho_extra_vec : array_like
+        rho_inert_vec : array_like
             Energy density in MeV^4 of extra species at each point in time.
         """
         print('`\\         /´  ||||        ||||  |||||     ||||  ||||   ||||')
@@ -242,20 +242,20 @@ class BackgroundModel(eqx.Module):
         rho_nu_vec = rho_massless_FD_v(T_nu_vec, 0., 2)
         
         # Trivial relation between rho_extra and a. 
-        rho_extra_vec = rho_extra_init * (jnp.exp(lna_init)**4 / a_vec**4)
+        rho_inert_vec = rho_extra_init * (jnp.exp(lna_init)**4 / a_vec**4)
 
         # Rescale a so that the present day CMB temperature is correct.
         final_a = const.T0CMB / T_EM_vec[-1]
         a_vec  *= final_a / a_vec[-1]
 
         # old version -- used first step of solve and not initial a
-        # rho_extra_vec = rho_extra_init * (a_vec[0]**4 / a_vec**4)
+        # rho_inert_vec = rho_extra_init * (a_vec[0]**4 / a_vec**4)
 
-        P_extra_vec = rho_extra_vec / 3
+        P_inert_vec = rho_inert_vec / 3
 
         T_g_vec  = thermo.T_g(rho_g_vec)
         rho_tot_vec = (
-            thermo.rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_extra_vec 
+            thermo.rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_inert_vec 
         ) 
 
         Neff_vec = thermo.N_eff(rho_tot_vec, rho_g_vec)
@@ -287,8 +287,8 @@ class BackgroundModel(eqx.Module):
                                 a_vec, 
                                 rho_g_vec, 
                                 rho_nu_vec, 
-                                rho_extra_vec, 
-                                P_extra_vec, 
+                                rho_inert_vec, 
+                                P_inert_vec, 
                                 Neff_vec, 
                                 Neff_vec[-1]
                             )
