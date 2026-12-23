@@ -523,8 +523,7 @@ class AbundanceModel(eqx.Module):
                                 Y_f[8] if self.nuclear_net.max_i_species==12 else None, # Li6
                                 Y_f[9] if self.nuclear_net.max_i_species==12 else None, # He6
                                 Y_f[10] if self.nuclear_net.max_i_species==12 else None, # Li8
-                                Y_f[11] if self.nuclear_net.max_i_species==12 else None, # Be8
-                                Y_f[12] if self.nuclear_net.max_i_species==12 else None, # B8
+                                Y_f[11] if self.nuclear_net.max_i_species==12 else None, # B8
 
                                 Y_f[2]/Y_f[1], # D/H
                                 Y_f[3]/Y_f[1], # t/H
@@ -536,8 +535,7 @@ class AbundanceModel(eqx.Module):
                                 Y_f[8]/Y_f[1], # 6Li/H
                                 Y_f[9]/Y_f[1], # 6He/H
                                 Y_f[10]/Y_f[1], # 8Li/H
-                                Y_f[11]/Y_f[1], # 8Be/H
-                                Y_f[12]/Y_f[1], # 8B/H
+                                Y_f[11]/Y_f[1], # 8B/H
 
                                 Y_f # all yields
                                 )
