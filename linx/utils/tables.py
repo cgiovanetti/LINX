@@ -5,7 +5,7 @@ import numpy as np
 from linx.utils.deprecation import _REGISTRY, deprecated, warn_deprecated
 
 _BACKGROUND_FIELDS = "the named fields (.t_vec, .a_vec, .rho_g_vec, ..., .Neff_vec)"
-_ABUNDANCE_FIELDS = "the named fields (.Yn, .Yproton, .DH, .YpBBN, ...) or .Y_vec"
+_ABUNDANCE_FIELDS = "the named fields (.Yn, .Yproton, .DH, .YpBBN, ...) or .abundances"
 
 class background_output(eqx.Module):
 

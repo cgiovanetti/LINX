@@ -18,7 +18,7 @@ from linx.utils.root_finder import chord_root_finder
 from linx.utils.memory_and_compile import cast_floats
 
 _REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (positional energy densities)", "1.2.0"))
-_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (solver settings)", "1.2.0"))
+_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (solver settings)", "1.1.0"))
 
 
 class AbundanceModel(eqx.Module):
@@ -532,10 +532,10 @@ class AbundanceModel(eqx.Module):
                                 1./(4*const.mH/const.mHe4*(1/(4*Y_f[5]) - 1) + 1), # helium 4 mass fraction (CMB convention)
                                 Y_f[6]/Y_f[1], # 7Li/H
                                 Y_f[7]/Y_f[1], # 7Be/H
-                                Y_f[8]/Y_f[1], # 6Li/H
-                                Y_f[9]/Y_f[1], # 6He/H
-                                Y_f[10]/Y_f[1], # 8Li/H
-                                Y_f[11]/Y_f[1], # 8B/H
+                                Y_f[8]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 6Li/H
+                                Y_f[9]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 6He/H
+                                Y_f[10]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 8Li/H
+                                Y_f[11]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 8B/H
 
                                 Y_f # all yields
                                 )
