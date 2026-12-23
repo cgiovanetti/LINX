@@ -1,5 +1,6 @@
 import ctypes
 import gc
+import inspect
 import sys
 import functools
 
@@ -45,7 +46,13 @@ def cast_floats(fn):
     def cast(x):
         return jnp.asarray(x, dtype=float) if isinstance(x, (float, jax.Array)) else x
 
+    signature = inspect.signature(fn)
+
     @functools.wraps(fn)
-    def wrapper(self, *args, **kwargs):
-        return fn(self, *map(cast, args), **{k: cast(v) for k, v in kwargs.items()})
+    def wrapper(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.arguments = {k: cast(v) for k, v in bound.arguments.items()}
+        # Stop f() and f(x) from compiling separately
+        bound.apply_defaults()
+        return fn(*bound.args, **bound.kwargs)
     return wrapper

@@ -144,7 +144,7 @@ class BackgroundModel(eqx.Module):
     @cast_floats
     @eqx.filter_jit()
     def __call__(
-        self, Delt_Neff_init=0., T_start=const.T_start, 
+        self, Delt_Neff_init=jnp.asarray(0., dtype=float), T_start=const.T_start, 
         T_end=const.T_end,  me=const.me, rtol=None, atol=None,
         solver=None,
     ): 

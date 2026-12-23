@@ -247,9 +247,9 @@ class AbundanceModel(eqx.Module):
     def __call__(
         self, bg_output = None, rho_g_vec=None, rho_nu_vec=None, rho_NP_vec=None, 
         P_NP_vec=None, a_vec=None, t_vec=None, 
-        eta_fac=jnp.asarray(1.), tau_n_fac = jnp.asarray(1.), 
+        eta_fac=jnp.asarray(1., dtype=float), tau_n_fac=jnp.asarray(1., dtype=float), 
         nuclear_rates_q=None, me = const.me,
-        xi_nu=jnp.asarray(0.),
+        xi_nu=jnp.asarray(0., dtype=float),
         Y_i=None, T_start=None, T_end=None, sampling_nTOp=None, 
         rtol=None, atol=None, solver=None,
         max_steps=None, save_history=None
