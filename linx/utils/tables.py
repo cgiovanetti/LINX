@@ -81,7 +81,6 @@ class abundance_output(eqx.Module):
     YLi6 : float
     YHe6 : float
     YLi8 : float
-    YBe8 : float
     YB8 : float
 
     DH : float
@@ -94,7 +93,6 @@ class abundance_output(eqx.Module):
     Li6H : float
     He6H : float
     Li8H : float
-    Be8H : float
     B8H : float
 
     abundances : jnp.array # all abundances
