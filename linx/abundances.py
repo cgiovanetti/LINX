@@ -356,7 +356,7 @@ class AbundanceModel(eqx.Module):
                 'a_vec or t_vec requires passing all of rho_g_vec, rho_nu_vec, '
                 'rho_NP_vec and P_NP_vec'
             )
-        if not output_passed
+        if not output_passed:
             if t_vec is None: 
                 t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
 
