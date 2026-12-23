@@ -470,13 +470,11 @@ class AbundanceModel(eqx.Module):
         )
 
         if save_history: 
-            Y_f = jnp.array(sol.evaluate(t_vec[-1]))
+            Y_f = jnp.array(sol.evaluate(t_end))
             # Y_f = jnp.array(sol.ys).flatten()
 
-            # return sol 
         else: 
             Y_f = jnp.array(sol.ys).flatten()
-            # return Y_f
         return abundance_output(t_vec,
                                 a_vec,
                                 rho_g_vec,
@@ -506,7 +504,7 @@ class AbundanceModel(eqx.Module):
                                 Y_f[3]/Y_f[1], # t/H
                                 Y_f[4]/Y_f[1], # 3He/H
                                 4*Y_f[5], # helium 4 "mass fraction" (BBN convention)
-                                const.mHe4 *Y_f[5] / const.mH, # helium 4 mass fraction (CMB convention)
+                                1./(4*const.mH/const.mHe4*(1/(4*Y_f[5]) - 1) + 1), # helium 4 mass fraction (CMB convention)
                                 Y_f[6]/Y_f[1], # 7Li/H
                                 Y_f[7]/Y_f[1], # 7Be/H
                                 Y_f[8]/Y_f[1], # 6Li/H
