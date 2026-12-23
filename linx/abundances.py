@@ -10,7 +10,7 @@ import linx.const as const
 from linx.const import ma, mn, mp
 import linx.weak_rates as wr
 import linx.background as bg
-from linx.utils.tables import abundance_output
+from linx.utils.tables import background_output, abundance_output
 import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.utils.special_funcs import zeta_3 
@@ -259,19 +259,27 @@ class AbundanceModel(eqx.Module):
 
         Parameters
         ----------
-        rho_g_vec : array
-            Energy density of photons in MeV^4. 
-        rho_nu_vec : array
+        bg_output : background_output, optional
+            Output of a `BackgroundModel` call. Defaults to `BackgroundModel()()` 
+            (`Delta_Neff_init`=0); not used if thermodynamics vectors are not `None`.
+        rho_g_vec : array, optional
+            Energy density of photons in MeV^4.  Overwrites bg_output if passed.
+        rho_nu_vec : array, optional
             Energy density of a single neutrino species in MeV^4 
-            (all neutrinos assumed to have the same temperature). 
-        rho_NP_vec : array
-            Energy density of all new physics particles in MeV^4. 
-        P_NP_vec : array
-            Pressure of all new physics particles in MeV^4. 
+            (all neutrinos assumed to have the same temperature). Overwrites bg_output 
+            if passed.
+        rho_NP_vec : array, optional
+            Energy density of all new physics particles in MeV^4. Overwrites bg_output 
+            if passed.
+        P_NP_vec : array, optional
+            Pressure of all new physics particles in MeV^4. Overwrites bg_output if 
+            passed.
         a_vec : array, optional
-            Scale factor. If `None`, will be computed in function. 
+            Scale factor. If `None` while other arrays are not `None`, will be computed 
+            in function. 
         t_vec : array, optional
-            Time in seconds. If `None`, will be computed in function. 
+            Time in seconds. If `None` while other arrays are not `None`, will be 
+            computed in function. 
         eta_fac : float, optional
             Rescaling factor for baryon-to-photon ratio, 1 for fiducial value 
             in `const.eta0` (or `const.Omegabh2`). 
@@ -282,29 +290,34 @@ class AbundanceModel(eqx.Module):
             q ~ N(0,1) specifies the nuclear rate in its log-normal 
             distribution. If not specified, will be taken to be `q = 0`. 
         me : float, optional
-            Electron mass in MeV.  Defaults to `const.me`.
+            Electron mass in MeV.  Defaults to `const.me`.  Overwritten by the value in 
+            `bg_output` if that is used. 
         xi_nu : float, optional
             Electron-neutrino degeneracy parameter,
-            `xi_nu = mu_nu_e / T_nu_e`, i.e. the lepton asymmetry
-            chemical potential in units of the neutrino temperature.
-            Positive values favour n -> p and therefore lower Yp.
-            Defaults to 0. Note that this enters the weak rates only; it
-            does NOT backreact on `rho_nu_vec` / N_eff / H.
+            `xi_nu = mu_nu_e / T_nu_e`, i.e. the lepton asymmetry chemical potential in 
+            units of the neutrino temperature.  Positive values favour n -> p and 
+            therefore lower Yp.  Defaults to 0. Does NOT backreact on `rho_nu_vec` /
+            N_eff / H.
         Y_i : tuple of float, optional
             Initial abundances :math:`n_i/n_b` for species. Length must be equal to 
-            `self.nuclear_net.max_i_species`. Must specify `T_start` and `T_end` if not `None`. 
+            `self.nuclear_net.max_i_species`. Must specify `T_start` and `T_end` if not 
+            `None`. 
         T_start : float
-            Temperature in MeV to start integration. Must specify `Y_i` and `T_end` if not `None`, otherwise `const.T_start` used. 
+            Temperature in MeV to start integration. Must specify `Y_i` and `T_end` if not 
+            `None`, otherwise `const.T_start` used.  Overwritten by the value in `bg_output` 
+            if that is used. 
         T_end : float
-            Temperature in MeV to end integration. 
+            Temperature in MeV to end integration. Overwritten by the value in `bg_output` 
+            if that is used. 
         sampling_nTOp, rtol, atol, max_steps, solver, save_history : optional
             Deprecated; set them in `AbundanceModel(...)` instead. For now, if given,
             they override the model's values for this call.
 
         Returns
         -------
-        tuple of array or array
-            If `save_history` is set to `True`, a tuple containing an array of EM temperatures, an array of times, and a Diffrax `Solution` instance, which can be called as a function of time. Otherwise, returns yields of all species considered in `self.nuclear_net`.  
+        linx.utils.tables.abundance_output
+            Equinox module with entries for all abundances, properties of the thermodynamics
+            solve, and the full solution if `save_history`.
 
         """
 
@@ -336,17 +349,21 @@ class AbundanceModel(eqx.Module):
                 [0. for _ in self.nuclear_net.reactions]
             )
 
-        # TODO: add a guard that checks if any of the inputs are not None, all of the core inputs (save t, a) should be not None
-
-        if rho_g_vec is not None: # TODO: note in docstring that passing any array will ignore bg_output
-            output_passed = False
+        core = (rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec)
+        output_passed = all(x is None for x in (*core, a_vec, t_vec))
+        if not output_passed and any(x is None for x in core):
+            raise TypeError(
+                'Passing any of rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, '
+                'a_vec or t_vec requires passing all of rho_g_vec, rho_nu_vec, '
+                'rho_NP_vec and P_NP_vec'
+            )
+        if not output_passed
             if t_vec is None: 
                 t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
 
             if a_vec is None: 
                 a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
         else:
-            output_passed = True
             rho_g_vec = bg_output.rho_g_vec
             rho_nu_vec = bg_output.rho_nu_vec
             rho_NP_vec = bg_output.rho_extra_vec
@@ -354,7 +371,7 @@ class AbundanceModel(eqx.Module):
             t_vec = bg_output.t_vec
             a_vec = bg_output.a_vec
 
-            me = bg_output.me # TODO: note in docstring these are overwritten if bg output is passed in
+            me = bg_output.me
             T_start = bg_output.T_start
             T_end = bg_output.T_end
 
