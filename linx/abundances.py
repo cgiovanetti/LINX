@@ -9,11 +9,14 @@ import linx.nuclear as nucl
 import linx.const as const 
 from linx.const import ma, me, mn, mp
 import linx.weak_rates as wr
+import linx.background as bg
+from linx.utils.tables import background_output
 import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.utils.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
 from linx.utils.root_finder import chord_root_finder
+
 
 class AbundanceModel(eqx.Module):
     """
@@ -82,6 +85,7 @@ class AbundanceModel(eqx.Module):
         derivatives at every order (recommended for second derivatives 
         or higher). A call with a BSM `me` always uses the integrals.
     """
+    bg_output : background_output
     nuclear_net : nucl.NuclearRates
     weak_rates : wr.WeakRates
     species_dict : dict
@@ -106,10 +110,12 @@ class AbundanceModel(eqx.Module):
     ta_solver : "diffrax.AbstractSolver"
     QED : str
 
+    # TODO: fix compile on import
     def __init__(
-        self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint,
-        rtol=1e-6, atol=1e-9, solver=Kvaerno3(root_finder=chord_root_finder()), max_steps=4096, sampling_nTOp=150, save_history=False,
-        interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, ta_max_steps=4096, ta_solver=Tsit5(), QED='tables'
+        self, background = bg.BackgroundModel()(), nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, 
+        adjoint=RecursiveCheckpointAdjoint, rtol=1e-6, atol=1e-9, solver=Kvaerno3(root_finder=chord_root_finder()), 
+        max_steps=4096, sampling_nTOp=150, save_history=False, interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, 
+        ta_max_steps=4096, ta_solver=Tsit5(), QED='tables'
     ):
         """
         Initialize the AbundanceModel with nuclear and weak rate networks.
@@ -188,6 +194,7 @@ class AbundanceModel(eqx.Module):
         if isinstance(nuclear_net, str):
             nuclear_net = nucl.NuclearRates(nuclear_net=nuclear_net)
 
+        self.bg_output = background
         self.nuclear_net = nuclear_net
         self.weak_rates = weak_rates
         self.throw = throw
@@ -237,15 +244,10 @@ class AbundanceModel(eqx.Module):
             - self.species_excess_mass 
         )
 
-        # in MeV
-        # requires recompilation for each me--moved to YNSE method
-        # self.species_mass = (
-        #     self.species_A * ma + self.species_excess_mass - self.species_Z * me
-        # )
 
     @eqx.filter_jit
     def __call__(
-        self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, 
+        self, rho_g_vec=None, rho_nu_vec=None, rho_NP_vec=None, P_NP_vec=None, 
         a_vec=None, t_vec=None, 
         eta_fac=jnp.asarray(1.), tau_n_fac = jnp.asarray(1.), 
         nuclear_rates_q=None, me = const.me,
@@ -336,11 +338,26 @@ class AbundanceModel(eqx.Module):
                 [0. for _ in self.nuclear_net.reactions]
             )
 
-        if t_vec is None: 
-            t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+        # TODO: add a guard that checks if any of the inputs are not None, all of the core inputs (save t, a) should be not None
 
-        if a_vec is None: 
-            a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+        if rho_g_vec is not None:
+            if t_vec is None: 
+                t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+
+            if a_vec is None: 
+                a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+        else:
+            rho_g_vec = self.bg_output.rho_g_vec
+            rho_nu_vec = self.bg_output.rho_nu_vec
+            rho_NP_vec = self.bg_output.rho_extra_vec
+            P_NP_vec = self.bg_output.P_extra_vec
+            t_vec = self.bg_output.t_vec
+            a_vec = self.bg_output.a_vec
+
+            me = self.bg_output.me
+            T_start = self.bg_output.T_start
+            T_end = self.bg_output.T_end
+
 
         if T_start is None: 
 
