@@ -16,6 +16,7 @@ from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.utils.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
 from linx.utils.root_finder import chord_root_finder
+from linx.utils.memory_and_compile import cast_floats
 
 
 class AbundanceModel(eqx.Module):
@@ -241,7 +242,7 @@ class AbundanceModel(eqx.Module):
             - self.species_excess_mass 
         )
 
-
+    @cast_floats
     @eqx.filter_jit
     def __call__(
         self, bg_output = None, rho_g_vec=None, rho_nu_vec=None, rho_NP_vec=None, 

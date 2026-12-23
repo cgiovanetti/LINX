@@ -11,6 +11,7 @@ from diffrax import diffeqsolve, ODETerm, Tsit5, PIDController, SaveAt, Event, R
 import linx.thermo as thermo
 import linx.const as const 
 from linx.utils.tables import background_output
+from linx.utils.memory_and_compile import cast_floats
 
 rho_massless_BE_v = vmap(
     thermo.rho_massless_BE, in_axes=(0, None, None)
@@ -140,7 +141,7 @@ class BackgroundModel(eqx.Module):
         self.adjoint = adjoint
         self.QED = QED
 
-    # @eqx.filter_jit(donate="all") # release unused memory
+    @cast_floats
     @eqx.filter_jit()
     def __call__(
         self, Delt_Neff_init=0., T_start=const.T_start, 
