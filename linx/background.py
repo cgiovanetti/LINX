@@ -171,16 +171,8 @@ class BackgroundModel(eqx.Module):
 
         Returns
         -------
-        t_vec : array_like
-            Times in s at which thermodynamics are saved.
-        a_vec : array_like
-            Scale factor at each point in time.
-        rho_g_vec : array_like
-            Energy density of photons in MeV^4 at each point in time.
-        rho_nu_vec : array_like
-            Energy density of one species of neutrinos in MeV^4 at each point in time.
-        rho_inert_vec : array_like
-            Energy density in MeV^4 of extra species at each point in time.
+        linx.utils.tables.background_output
+            Equinox module containing metadata and outputs from background solve.
         """
         print('`\\         /´  ||||        ||||  |||||     ||||  ||||   ||||')
         print(' /\\_______/\\   ||||        ||||  |||||||   ||||   |||| ||||') 

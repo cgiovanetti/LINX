@@ -8,7 +8,41 @@ _BACKGROUND_FIELDS = "the named fields (.t_vec, .a_vec, .rho_g_vec, ..., .Neff_v
 _ABUNDANCE_FIELDS = "the named fields (.Yn, .Yproton, .DH, .YpBBN, ...) or .abundances"
 
 class background_output(eqx.Module):
+    """
+    Output of a `BackgroundModel` call.
 
+    Attributes
+    ----------
+    decoupled, use_FD, collision_me, LO, NLO, max_steps, n_out, rtol, atol, solver, throw, adjoint, QED
+        Settings of the `BackgroundModel` that produced this output; see 
+        `linx.background.BackgroundModel`. 
+    Delt_Neff_init : float
+        Initial :math:`\\Delta N_\\mathrm{eff}` of the inert species. This is not the
+        final shift in :math:`N_\\mathrm{eff}`; see `Neff`. 
+    T_start : float
+        Initial EM (and neutrino) temperature in MeV. 
+    T_end : float
+        Final EM temperature in MeV. 
+    me : float
+        Electron mass in MeV. 
+    t_vec : array_like
+        Times in s at which thermodynamics are saved.
+    a_vec : array_like
+        Scale factor at each point in time.
+    rho_g_vec : array_like
+        Energy density of photons in MeV^4 at each point in time.
+    rho_nu_vec : array_like
+        Energy density of one species of neutrinos in MeV^4 at each point in time.
+    rho_inert_vec : array_like
+        Energy density in MeV^4 of extra species at each point in time.
+    P_inert_vec : array_like
+        Pressure in MeV^4 of extra species at each point in time.
+    Neff_vec : array_like
+        :math:`N_\\mathrm{eff}` at each point in time.
+    Neff : float
+        Final value of :math:`N_\\mathrm{eff}`, `Neff_vec[-1]`.
+    """
+    
     decoupled : bool
     use_FD : bool
     collision_me : bool
@@ -58,6 +92,53 @@ _SOLUTION_ATTRS = ("evaluate", "derivative", "t0", "t1", "ts", "ys", "stats", "r
 _REGISTRY.append(("linx.utils.tables.abundance_output (diffrax.Solution attributes)", "1.2.0"))
 
 class abundance_output(eqx.Module):
+    """
+    Output of an `AbundanceModel` call.
+
+    Yields `Y` are number densities relative to baryons, :math:`n_i/n_b`, at the end 
+    of the solve; entries ending in `H` are number densities relative to protons. No 
+    later decays are included, e.g. the observed 7Li/H is `Li7H + Be7H`, and 3He/H is 
+    `He3H + TH`. 
+
+    Attributes
+    ----------
+    t_vec : array_like
+        Times in s at which thermodynamics are saved.
+    a_vec : array_like
+        Scale factor at each point in time.
+    rho_g_vec : array_like
+        Energy density of photons in MeV^4 at each point in time.
+    rho_nu_vec : array_like
+        Energy density of one species of neutrinos in MeV^4 at each point in time.
+    rho_inert_vec : array_like
+        Energy density in MeV^4 of extra species at each point in time.
+    P_inert_vec : array_like
+        Pressure in MeV^4 of extra species at each point in time.
+    Neff_vec : array_like or None
+        :math:`N_\\mathrm{eff}` at each point in time. `None` if energy densities were 
+        passed instead of a `background_output`. 
+    Neff : float or None
+        Final value of :math:`N_\\mathrm{eff}`. `None` in the same case as `Neff_vec`. 
+    history : diffrax.Solution or None
+        Full solution of the abundance solve, which can be evaluated at a time in s with 
+        `history.evaluate(t)`. `None` unless `save_history` is `True`. 
+    Yn, Yproton, Yd, Yt, YHe3, YHe4, YLi7, YBe7 : float
+        Yields of n, p, d, t, 3He, 4He, 7Li and 7Be.
+    YLi6, YHe6, YLi8, YB8 : float or None
+        Yields of 6Li, 6He, 8Li and 8B. `None` unless using a 12-species network. 
+    DH, TH, He3H, Li7H, Be7H : float
+        d/H, t/H, 3He/H, 7Li/H and 7Be/H.
+    YpBBN : float
+        Helium-4 mass fraction in the BBN convention, `4 * YHe4`.
+    YpCMB : float
+        Helium-4 mass fraction in the CMB convention, which uses the true masses of 
+        hydrogen and helium-4. 
+    Li6H, He6H, Li8H, B8H : float or None
+        6Li/H, 6He/H, 8Li/H and 8B/H. `None` unless using a 12-species network. 
+    abundances : array_like
+        Yields of all species in the network, in the order of 
+        `AbundanceModel.species_dict`. 
+    """
     
     t_vec : jnp.array
     a_vec : jnp.array
