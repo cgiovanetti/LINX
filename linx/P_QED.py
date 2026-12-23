@@ -1,13 +1,9 @@
-import os 
-
 import numpy as np
 
 import jax.numpy as jnp 
-import jax.lax as lax
-from jax import grad, vmap
+from jax import grad
 
 import linx.const as const 
-import equinox as eqx
 
 
 # high temperature behavior is not correct, probably because bounds need to
