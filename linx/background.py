@@ -74,14 +74,7 @@ class BackgroundModel(eqx.Module):
     adjoint : type = eqx.field(static=True)
     QED : str
 
-    t_vec : jnp.array
-    a_vec : jnp.array
-    rho_g_vec : jnp.array
-    rho_nu_vec : jnp.array
-    rho_extra_vec : jnp.array
-    P_extra_vec : jnp.array 
-    Neff_vec : jnp.array
-    Neff : float
+
 
     def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint, rtol=1e-8, atol=1e-10, solver=Tsit5(), QED='tables'):
 
@@ -145,15 +138,6 @@ class BackgroundModel(eqx.Module):
         self.throw = throw
         self.adjoint = adjoint
         self.QED = QED
-
-        self.t_vec = jnp.zeros(self.max_steps)
-        self.a_vec = None
-        self.rho_g_vec = None
-        self.rho_nu_vec = None
-        self.rho_extra_vec = None
-        self.P_extra_vec = None
-        self.Neff_vec = None
-        self.Neff = None
 
     # @eqx.filter_jit(donate="all") # release unused memory
     @eqx.filter_jit()
