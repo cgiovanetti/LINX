@@ -1,6 +1,7 @@
 import ctypes
 import gc
 import sys
+import functools
 
 import jax
 import jax.numpy as jnp
