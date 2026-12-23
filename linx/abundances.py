@@ -18,6 +18,7 @@ from linx.utils.root_finder import chord_root_finder
 from linx.utils.memory_and_compile import cast_floats
 
 _REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (positional energy densities)", "1.2.0"))
+_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (rho_NP_vec, P_NP_vec)", "1.2.0"))
 _REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (solver settings)", "1.1.0"))
 
 
@@ -254,7 +255,7 @@ class AbundanceModel(eqx.Module):
         xi_nu=jnp.asarray(0., dtype=float),
         Y_i=None, T_start=None, T_end=None, sampling_nTOp=None, 
         rtol=None, atol=None, solver=None,
-        max_steps=None, save_history=None
+        max_steps=None, save_history=None, rho_NP_vec=None, P_NP_vec=None
     ):
         """
         Calculate BBN abundance. 
@@ -314,6 +315,8 @@ class AbundanceModel(eqx.Module):
         sampling_nTOp, rtol, atol, max_steps, solver, save_history : optional
             Deprecated; set them in `AbundanceModel(...)` instead. For now, if given,
             they override the model's values for this call.
+        rho_NP_vec, P_NP_vec : optional
+            Deprecated names of `rho_inert_vec` and `P_inert_vec`.
 
         Returns
         -------
@@ -349,6 +352,12 @@ class AbundanceModel(eqx.Module):
             nuclear_rates_q = jnp.array(
                 [0. for _ in self.nuclear_net.reactions]
             )
+
+        if rho_NP_vec is not None or P_NP_vec is not None:
+            warn_deprecated("Passing rho_NP_vec or P_NP_vec to AbundanceModel.__call__", 
+                            "1.0.0", "1.2.0", "rho_inert_vec and P_inert_vec")
+            rho_inert_vec = rho_NP_vec if rho_inert_vec is None else rho_inert_vec
+            P_inert_vec = P_NP_vec if P_inert_vec is None else P_inert_vec
 
         slots = [bg_output, rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, a_vec, t_vec]
         empty = [i for i, x in enumerate(slots) if x is None]
