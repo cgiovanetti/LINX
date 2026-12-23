@@ -102,18 +102,18 @@ class abundance_output(eqx.Module):
     # deprecation warnings for old array output
     @deprecated("1.0.0", "1.2.0", _ABUNDANCE_FIELDS)
     def __iter__(self):
-        return iter(self.Y_vec)
+        return iter(self.abundances)
 
     @deprecated("1.0.0", "1.2.0", _ABUNDANCE_FIELDS)
     def __getitem__(self, i):
-        return self.Y_vec[i]
+        return self.abundances[i]
 
     @deprecated("1.0.0", "1.2.0", _ABUNDANCE_FIELDS)
     def __array__(self, dtype=None, copy=None):
-        return np.array(self.Y_vec, dtype=dtype)
+        return np.array(self.abundances, dtype=dtype)
 
     def __len__(self):
-        return len(self.Y_vec)
+        return len(self.abundances)
 
     def __getattr__(self, name):
         if name in _SOLUTION_ATTRS and self.history is not None:
