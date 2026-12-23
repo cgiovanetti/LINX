@@ -14,7 +14,7 @@ import equinox as eqx
 import interpax
 
 import linx.const as const 
-from linx.special_funcs import gamma 
+from linx.utils.special_funcs import gamma 
 from jax.scipy.special import spence
 from jax.scipy.special import expit
 

@@ -74,6 +74,15 @@ class BackgroundModel(eqx.Module):
     adjoint : type = eqx.field(static=True)
     QED : str
 
+    t_vec : jnp.array
+    a_vec : jnp.array
+    rho_g_vec : jnp.array
+    rho_nu_vec : jnp.array
+    rho_extra_vec : jnp.array
+    P_extra_vec : jnp.array 
+    Neff_vec : jnp.array
+    Neff : float
+
     def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint, rtol=1e-8, atol=1e-10, solver=Tsit5(), QED='tables'):
 
         """
@@ -137,7 +146,17 @@ class BackgroundModel(eqx.Module):
         self.adjoint = adjoint
         self.QED = QED
 
-    @eqx.filter_jit
+        self.t_vec = jnp.zeros(self.max_steps)
+        self.a_vec = None
+        self.rho_g_vec = None
+        self.rho_nu_vec = None
+        self.rho_extra_vec = None
+        self.P_extra_vec = None
+        self.Neff_vec = None
+        self.Neff = None
+
+    # @eqx.filter_jit(donate="all") # release unused memory
+    @eqx.filter_jit()
     def __call__(
         self, Delt_Neff_init=0., T_start=const.T_start, 
         T_end=const.T_end,  me=const.me, rtol=None, atol=None,
@@ -254,6 +273,15 @@ class BackgroundModel(eqx.Module):
         ) 
 
         Neff_vec = thermo.N_eff(rho_tot_vec, rho_g_vec)
+        
+        # new_self = eqx.tree_at(lambda bg: bg.t_vec, self, t_vec)
+        # self.a_vec = a_vec
+        # self.rho_g_vec = rho_g_vec
+        # self.rho_nu_vec = rho_nu_vec
+        # self.rho_extra_vec = rho_extra_vec
+        # self.P_extra_vec = P_extra_vec
+        # self.Neff_vec = Neff_vec
+        # self.Neff = Neff_vec[-1]
 
         return (
             t_vec, a_vec, rho_g_vec, rho_nu_vec, 

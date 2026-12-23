@@ -1,5 +1,3 @@
-"""Miscellaneous LINX runtime utilities."""
-
 import ctypes
 import gc
 import sys

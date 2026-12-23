@@ -11,9 +11,9 @@ from linx.const import ma, me, mn, mp
 import linx.weak_rates as wr
 import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
-from linx.special_funcs import zeta_3 
+from linx.utils.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
-from linx.root_finder import chord_root_finder
+from linx.utils.root_finder import chord_root_finder
 
 class AbundanceModel(eqx.Module):
     """
