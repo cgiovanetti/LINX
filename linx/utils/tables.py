@@ -42,6 +42,8 @@ class abundance_output(eqx.Module):
     Neff_vec : jnp.array
     Neff : float
 
+    history : "diffrax.Solution"
+
     Yn : float
     Yproton : float
     Yd : float
@@ -49,6 +51,7 @@ class abundance_output(eqx.Module):
     YHe3 : float
     YHe4 : float
     YLi7 : float
+    YBe7 : float
     YLi6 : float
     YHe6 : float
     YLi8 : float

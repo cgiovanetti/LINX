@@ -10,7 +10,7 @@ import linx.const as const
 from linx.const import ma, me, mn, mp
 import linx.weak_rates as wr
 import linx.background as bg
-from linx.utils.tables import background_output
+from linx.utils.tables import background_output, abundance_output
 import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.utils.special_funcs import zeta_3 
@@ -191,7 +191,7 @@ class AbundanceModel(eqx.Module):
         Li6, Li7, Li8, Be7, He6, B8).
         """
 
-        if isinstance(nuclear_net, str):
+        if isinstance(nuclear_net, str): # as opposed to a NuclearRates instance
             nuclear_net = nucl.NuclearRates(nuclear_net=nuclear_net)
 
         self.bg_output = background
@@ -340,13 +340,14 @@ class AbundanceModel(eqx.Module):
 
         # TODO: add a guard that checks if any of the inputs are not None, all of the core inputs (save t, a) should be not None
 
-        if rho_g_vec is not None:
+        if rho_g_vec is not None: # TODO: note in docstring that passing any array will ignore bg_output
             if t_vec is None: 
                 t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
 
             if a_vec is None: 
                 a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
         else:
+            output_passed = True
             rho_g_vec = self.bg_output.rho_g_vec
             rho_nu_vec = self.bg_output.rho_nu_vec
             rho_NP_vec = self.bg_output.rho_extra_vec
@@ -354,17 +355,14 @@ class AbundanceModel(eqx.Module):
             t_vec = self.bg_output.t_vec
             a_vec = self.bg_output.a_vec
 
-            me = self.bg_output.me
+            me = self.bg_output.me # TODO: note in docstring these are overwritten if bg output is passed in
             T_start = self.bg_output.T_start
             T_end = self.bg_output.T_end
 
-
         if T_start is None: 
-
             T_start  = const.T_start
 
         if T_end is None: 
-
             T_end  = const.T_end
 
         # check if the user has varied me, and adjust the neutron lifetime if so
@@ -472,10 +470,51 @@ class AbundanceModel(eqx.Module):
         )
 
         if save_history: 
-            return sol 
+            Y_f = jnp.array(sol.evaluate(t_vec[-1]))
+            # Y_f = jnp.array(sol.ys).flatten()
+
+            # return sol 
         else: 
             Y_f = jnp.array(sol.ys).flatten()
-            return Y_f
+            # return Y_f
+        return abundance_output(t_vec,
+                                a_vec,
+                                rho_g_vec,
+                                rho_nu_vec,
+                                rho_NP_vec,
+                                P_NP_vec,
+                                self.bg_output.Neff_vec if output_passed else None,
+                                self.bg_output.Neff if output_passed else None,
+                                
+                                sol if save_history else None,
+                                
+                                Y_f[0], # n
+                                Y_f[1], # p
+                                Y_f[2], # d
+                                Y_f[3], # t
+                                Y_f[4], # 3He
+                                Y_f[5], # 4He
+                                Y_f[6], # Li7
+                                Y_f[7], # Be7
+                                Y_f[8] if self.nuclear_net.max_i_species==12 else None, # Li6
+                                Y_f[9] if self.nuclear_net.max_i_species==12 else None, # He6
+                                Y_f[10] if self.nuclear_net.max_i_species==12 else None, # Li8
+                                Y_f[11] if self.nuclear_net.max_i_species==12 else None, # Be8
+                                Y_f[12] if self.nuclear_net.max_i_species==12 else None, # B8
+
+                                Y_f[2]/Y_f[1], # D/H
+                                Y_f[3]/Y_f[1], # t/H
+                                Y_f[4]/Y_f[1], # 3He/H
+                                4*Y_f[5], # helium 4 "mass fraction" (BBN convention)
+                                const.mHe4 *Y_f[5] / const.mH, # helium 4 mass fraction (CMB convention)
+                                Y_f[6]/Y_f[1], # 7Li/H
+                                Y_f[7]/Y_f[1], # 7Be/H
+                                Y_f[8]/Y_f[1], # 6Li/H
+                                Y_f[9]/Y_f[1], # 6He/H
+                                Y_f[10]/Y_f[1], # 8Li/H
+                                Y_f[11]/Y_f[1], # 8Be/H
+                                Y_f[12]/Y_f[1], # 8B/H
+                                )
 
     @eqx.filter_jit
     def get_t(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me):
