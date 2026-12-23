@@ -10,6 +10,7 @@ from diffrax import diffeqsolve, ODETerm, Tsit5, PIDController, SaveAt, Event, R
 
 import linx.thermo as thermo
 import linx.const as const 
+from linx.utils.tables import background_output
 
 rho_massless_BE_v = vmap(
     thermo.rho_massless_BE, in_axes=(0, None, None)
@@ -258,19 +259,33 @@ class BackgroundModel(eqx.Module):
 
         Neff_vec = thermo.N_eff(rho_tot_vec, rho_g_vec)
         
-        # new_self = eqx.tree_at(lambda bg: bg.t_vec, self, t_vec)
-        # self.a_vec = a_vec
-        # self.rho_g_vec = rho_g_vec
-        # self.rho_nu_vec = rho_nu_vec
-        # self.rho_extra_vec = rho_extra_vec
-        # self.P_extra_vec = P_extra_vec
-        # self.Neff_vec = Neff_vec
-        # self.Neff = Neff_vec[-1]
 
-        return (
-            t_vec, a_vec, rho_g_vec, rho_nu_vec, 
-            rho_extra_vec, P_extra_vec, Neff_vec
-        )
+        return background_output(self.decoupled,
+                                self.use_FD,
+                                self.collision_me,
+                                self.LO,
+                                self.NLO,
+                                self.max_steps,
+                                self.n_out,
+                                self.rtol,
+                                self.atol,
+                                self.solver,
+                                self.throw,
+                                self.adjoint,
+                                self.QED,
+                                Delt_Neff_init,
+                                T_start, 
+                                T_end,  
+                                me,
+                                t_vec, 
+                                a_vec, 
+                                rho_g_vec, 
+                                rho_nu_vec, 
+                                rho_extra_vec, 
+                                P_extra_vec, 
+                                Neff_vec, 
+                                Neff_vec[-1]
+                            )
     
     @eqx.filter_jit
     def dY(self, t, Y, args): 
