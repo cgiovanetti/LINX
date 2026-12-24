@@ -30,9 +30,10 @@ In most cases, the user will only need to call **background.BackgroundModel** an
 
 Examples
 --------
-Seven pedagogical examples demonstrating how to use LINX are available at our `GitHub <https://github.com/cgiovanetti/LINX>`_.  These include Jupyter notebooks demonstrating
+Eight pedagogical examples demonstrating how to use LINX are available at our `GitHub <https://github.com/cgiovanetti/LINX>`_.  These include Jupyter notebooks demonstrating
 
 - `How to use the thermodynamics modules <https://github.com/cgiovanetti/LINX/blob/main/example_notebooks/background_evolution.ipynb>`_
+- `How LINX computes Neff given its inputs <https://github.com/cgiovanetti/LINX/blob/main/example_notebooks/Neff.ipynb>`_
 - `How to calculate abundances and include BBN uncertainties <https://github.com/cgiovanetti/LINX/blob/main/example_notebooks/Schramm.ipynb>`_
 - `How to toggle options in the weak rates module <https://github.com/cgiovanetti/LINX/blob/main/example_notebooks/weak_rates.ipynb>`_
 - `How to view the evolution of primordial abundances with time <https://github.com/cgiovanetti/LINX/blob/main/example_notebooks/nuclear_evolution.ipynb>`_
@@ -49,6 +50,6 @@ Documentation
    background
    nuclear
    reactions
-   special_funcs
    thermo
+   utils
    weak_rates
