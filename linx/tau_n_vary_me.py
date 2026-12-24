@@ -1,7 +1,5 @@
 import jax.numpy as jnp
 import linx.const as const 
-from jax import jit
-
 
 def tau_n_fac_vary_me(me):
     """ Returns tau_n_fac during BBN given

@@ -1,5 +1,3 @@
-import warnings
-
 import jax.numpy as jnp
 import equinox as eqx
 from diffrax import diffeqsolve, ODETerm, Tsit5, Kvaerno3, PIDController, SaveAt, RecursiveCheckpointAdjoint
@@ -7,13 +5,22 @@ import interpax
 
 import linx.nuclear as nucl
 import linx.const as const 
-from linx.const import ma, me, mn, mp
+from linx.const import ma, mn, mp
 import linx.weak_rates as wr
+import linx.background as bg
+from linx.utils.tables import background_output, abundance_output
+from linx.utils.deprecation import _REGISTRY, warn_deprecated
 import linx.thermo as thermo
 from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
-from linx.special_funcs import zeta_3 
+from linx.utils.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
-from linx.root_finder import chord_root_finder
+from linx.utils.root_finder import chord_root_finder
+from linx.utils.memory_and_compile import cast_floats
+
+_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (positional energy densities)", "1.2.0"))
+_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (rho_NP_vec, P_NP_vec)", "1.2.0"))
+_REGISTRY.append(("linx.abundances.AbundanceModel.__call__ (solver settings)", "1.1.0"))
+
 
 class AbundanceModel(eqx.Module):
     """
@@ -107,9 +114,10 @@ class AbundanceModel(eqx.Module):
     QED : str
 
     def __init__(
-        self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint,
-        rtol=1e-6, atol=1e-9, solver=Kvaerno3(root_finder=chord_root_finder()), max_steps=4096, sampling_nTOp=150, save_history=False,
-        interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, ta_max_steps=4096, ta_solver=Tsit5(), QED='tables'
+        self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, 
+        adjoint=RecursiveCheckpointAdjoint, rtol=1e-6, atol=1e-9, solver=Kvaerno3(root_finder=chord_root_finder()), 
+        max_steps=4096, sampling_nTOp=150, save_history=False, interp_method='linear', ta_rtol=1e-8, ta_atol=1e-10, 
+        ta_max_steps=4096, ta_solver=Tsit5(), QED='tables'
     ):
         """
         Initialize the AbundanceModel with nuclear and weak rate networks.
@@ -185,7 +193,7 @@ class AbundanceModel(eqx.Module):
         Li6, Li7, Li8, Be7, He6, B8).
         """
 
-        if isinstance(nuclear_net, str):
+        if isinstance(nuclear_net, str): # as opposed to a NuclearRates instance
             nuclear_net = nucl.NuclearRates(nuclear_net=nuclear_net)
 
         self.nuclear_net = nuclear_net
@@ -237,41 +245,44 @@ class AbundanceModel(eqx.Module):
             - self.species_excess_mass 
         )
 
-        # in MeV
-        # requires recompilation for each me--moved to YNSE method
-        # self.species_mass = (
-        #     self.species_A * ma + self.species_excess_mass - self.species_Z * me
-        # )
-
+    @cast_floats
     @eqx.filter_jit
     def __call__(
-        self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, 
-        a_vec=None, t_vec=None, 
-        eta_fac=jnp.asarray(1.), tau_n_fac = jnp.asarray(1.), 
+        self, bg_output = None, rho_g_vec=None, rho_nu_vec=None, rho_inert_vec=None, 
+        P_inert_vec=None, a_vec=None, t_vec=None, 
+        eta_fac=jnp.asarray(1., dtype=float), tau_n_fac=jnp.asarray(1., dtype=float), 
         nuclear_rates_q=None, me = const.me,
-        xi_nu=jnp.asarray(0.),
+        xi_nu=jnp.asarray(0., dtype=float),
         Y_i=None, T_start=None, T_end=None, sampling_nTOp=None, 
         rtol=None, atol=None, solver=None,
-        max_steps=None, save_history=None
+        max_steps=None, save_history=None, rho_NP_vec=None, P_NP_vec=None
     ):
         """
         Calculate BBN abundance. 
 
         Parameters
         ----------
-        rho_g_vec : array
-            Energy density of photons in MeV^4. 
-        rho_nu_vec : array
+        bg_output : background_output, optional
+            Output of a `BackgroundModel` call. Defaults to None to use 
+            `Delta_Neff_init`=0; not used if thermodynamics vectors are not `None`.
+        rho_g_vec : array, optional
+            Energy density of photons in MeV^4.  Overwrites bg_output if passed.
+        rho_nu_vec : array, optional
             Energy density of a single neutrino species in MeV^4 
-            (all neutrinos assumed to have the same temperature). 
-        rho_NP_vec : array
-            Energy density of all new physics particles in MeV^4. 
-        P_NP_vec : array
-            Pressure of all new physics particles in MeV^4. 
+            (all neutrinos assumed to have the same temperature). Overwrites bg_output 
+            if passed.
+        rho_inert_vec : array, optional
+            Energy density of all new physics particles in MeV^4. Overwrites bg_output 
+            if passed.
+        P_inert_vec : array, optional
+            Pressure of all new physics particles in MeV^4. Overwrites bg_output if 
+            passed.
         a_vec : array, optional
-            Scale factor. If `None`, will be computed in function. 
+            Scale factor. If `None` while other arrays are not `None`, will be computed 
+            in function. 
         t_vec : array, optional
-            Time in seconds. If `None`, will be computed in function. 
+            Time in seconds. If `None` while other arrays are not `None`, will be 
+            computed in function. 
         eta_fac : float, optional
             Rescaling factor for baryon-to-photon ratio, 1 for fiducial value 
             in `const.eta0` (or `const.Omegabh2`). 
@@ -282,39 +293,45 @@ class AbundanceModel(eqx.Module):
             q ~ N(0,1) specifies the nuclear rate in its log-normal 
             distribution. If not specified, will be taken to be `q = 0`. 
         me : float, optional
-            Electron mass in MeV.  Defaults to `const.me`.
+            Electron mass in MeV.  Defaults to `const.me`.  Overwritten by the value in 
+            `bg_output` if that is used. 
         xi_nu : float, optional
             Electron-neutrino degeneracy parameter,
-            `xi_nu = mu_nu_e / T_nu_e`, i.e. the lepton asymmetry
-            chemical potential in units of the neutrino temperature.
-            Positive values favour n -> p and therefore lower Yp.
-            Defaults to 0. Note that this enters the weak rates only; it
-            does NOT backreact on `rho_nu_vec` / N_eff / H.
+            `xi_nu = mu_nu_e / T_nu_e`, i.e. the lepton asymmetry chemical potential in 
+            units of the neutrino temperature.  Positive values favour n -> p and 
+            therefore lower Yp.  Defaults to 0. Does NOT backreact on `rho_nu_vec` /
+            N_eff / H.
         Y_i : tuple of float, optional
             Initial abundances :math:`n_i/n_b` for species. Length must be equal to 
-            `self.nuclear_net.max_i_species`. Must specify `T_start` and `T_end` if not `None`. 
+            `self.nuclear_net.max_i_species`. Must specify `T_start` and `T_end` if not 
+            `None`. 
         T_start : float
-            Temperature in MeV to start integration. Must specify `Y_i` and `T_end` if not `None`, otherwise `const.T_start` used. 
+            Temperature in MeV to start integration. Must specify `Y_i` and `T_end` if not 
+            `None`, otherwise `const.T_start` used.  Overwritten by the value in `bg_output` 
+            if that is used. 
         T_end : float
-            Temperature in MeV to end integration. 
+            Temperature in MeV to end integration. Overwritten by the value in `bg_output` 
+            if that is used. 
         sampling_nTOp, rtol, atol, max_steps, solver, save_history : optional
             Deprecated; set them in `AbundanceModel(...)` instead. For now, if given,
             they override the model's values for this call.
+        rho_NP_vec, P_NP_vec : optional
+            Deprecated names of `rho_inert_vec` and `P_inert_vec`.
 
         Returns
         -------
-        tuple of array or array
-            If `save_history` is set to `True`, a tuple containing an array of EM temperatures, an array of times, and a Diffrax `Solution` instance, which can be called as a function of time. Otherwise, returns yields of all species considered in `self.nuclear_net`.  
+        linx.utils.tables.abundance_output
+            Equinox module with entries for all abundances, properties of the thermodynamics
+            solve, and the full solution if `save_history`.
 
         """
 
         print('Compiling abundance model...')
 
         if any(x is not None for x in (sampling_nTOp, rtol, atol, solver, max_steps, save_history)):
-            warnings.warn(
+            warn_deprecated(
                 "Passing sampling_nTOp, rtol, atol, solver, max_steps or save_history "
-                "to AbundanceModel.__call__ is deprecated and will be removed in a "
-                "future release; pass them to AbundanceModel(...) instead.", FutureWarning
+                "to AbundanceModel.__call__", "0.2.0", "1.1.0", "AbundanceModel(...)"
             )
         sampling_nTOp = self.sampling_nTOp if sampling_nTOp is None else sampling_nTOp
         rtol = self.rtol if rtol is None else rtol
@@ -336,18 +353,53 @@ class AbundanceModel(eqx.Module):
                 [0. for _ in self.nuclear_net.reactions]
             )
 
-        if t_vec is None: 
-            t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+        if rho_NP_vec is not None or P_NP_vec is not None:
+            warn_deprecated("Passing rho_NP_vec or P_NP_vec to AbundanceModel.__call__", 
+                            "1.0.0", "1.2.0", "rho_inert_vec and P_inert_vec")
+            rho_inert_vec = rho_NP_vec if rho_inert_vec is None else rho_inert_vec
+            P_inert_vec = P_NP_vec if P_inert_vec is None else P_inert_vec
 
-        if a_vec is None: 
-            a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=me)
+        slots = [bg_output, rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, a_vec, t_vec]
+        empty = [i for i, x in enumerate(slots) if x is None]
+        if eqx.is_array(bg_output) and empty:
+            warn_deprecated("Passing energy densities to AbundanceModel.__call__ by position", 
+                            "1.0.0", "1.2.0", "bg_output or keywords (rho_g_vec=..., ...)")
+            del slots[empty[0]]
+            rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, a_vec, t_vec = slots
+            bg_output = None
+
+        core = (rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec)
+        output_passed = all(x is None for x in (*core, a_vec, t_vec))
+        if not output_passed and any(x is None for x in core):
+            raise TypeError(
+                'Passing any of rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, '
+                'a_vec or t_vec requires passing all of rho_g_vec, rho_nu_vec, '
+                'rho_inert_vec and P_inert_vec'
+            )
+        if not output_passed:
+            if t_vec is None: 
+                t_vec = self.get_t(rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=me)
+
+            if a_vec is None: 
+                a_vec = self.get_a(rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=me)
+        else:
+            if bg_output is None: 
+                bg_output = bg.BackgroundModel()()
+            rho_g_vec = bg_output.rho_g_vec
+            rho_nu_vec = bg_output.rho_nu_vec
+            rho_inert_vec = bg_output.rho_inert_vec
+            P_inert_vec = bg_output.P_inert_vec
+            t_vec = bg_output.t_vec
+            a_vec = bg_output.a_vec
+
+            me = bg_output.me
+            T_start = bg_output.T_start
+            T_end = bg_output.T_end
 
         if T_start is None: 
-
             T_start  = const.T_start
 
         if T_end is None: 
-
             T_end  = const.T_end
 
         # check if the user has varied me, and adjust the neutron lifetime if so
@@ -455,13 +507,50 @@ class AbundanceModel(eqx.Module):
         )
 
         if save_history: 
-            return sol 
+            Y_f = jnp.array(sol.evaluate(t_end))
         else: 
             Y_f = jnp.array(sol.ys).flatten()
-            return Y_f
+        return abundance_output(t_vec,
+                                a_vec,
+                                rho_g_vec,
+                                rho_nu_vec,
+                                rho_inert_vec,
+                                P_inert_vec,
+                                bg_output.Neff_vec if output_passed else None,
+                                bg_output.Neff if output_passed else None,
+                                
+                                sol if save_history else None,
+                                
+                                Y_f[0], # n
+                                Y_f[1], # p
+                                Y_f[2], # d
+                                Y_f[3], # t
+                                Y_f[4], # 3He
+                                Y_f[5], # 4He
+                                Y_f[6], # Li7
+                                Y_f[7], # Be7
+                                Y_f[8] if self.nuclear_net.max_i_species==12 else None, # Li6
+                                Y_f[9] if self.nuclear_net.max_i_species==12 else None, # He6
+                                Y_f[10] if self.nuclear_net.max_i_species==12 else None, # Li8
+                                Y_f[11] if self.nuclear_net.max_i_species==12 else None, # B8
+
+                                Y_f[2]/Y_f[1], # D/H
+                                Y_f[3]/Y_f[1], # t/H
+                                Y_f[4]/Y_f[1], # 3He/H
+                                4*Y_f[5], # helium 4 "mass fraction" (BBN convention)
+                                1./(4*const.mH/const.mHe4*(1/(4*Y_f[5]) - 1) + 1), # helium 4 mass fraction (CMB convention)
+                                Y_f[6]/Y_f[1], # 7Li/H
+                                Y_f[7]/Y_f[1], # 7Be/H
+                                Y_f[8]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 6Li/H
+                                Y_f[9]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 6He/H
+                                Y_f[10]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 8Li/H
+                                Y_f[11]/Y_f[1] if self.nuclear_net.max_i_species==12 else None, # 8B/H
+
+                                Y_f # all yields
+                                )
 
     @eqx.filter_jit
-    def get_t(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me):
+    def get_t(self, rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=const.me):
         """ 
         Time elapsed. 
 
@@ -471,9 +560,9 @@ class AbundanceModel(eqx.Module):
             Energy density of photons. 
         rho_nu_vec : array
             Energy density of one species of neutrinos (assumed identical for all species). 
-        rho_NP_vec : array
+        rho_inert_vec : array
             Energy density of all new physics fluids. 
-        P_NP_vec : array
+        P_inert_vec : array
             Pressure of all new physics fluids. 
         me : float, optional
             Electron mass in MeV.  Defaults to `const.me`.
@@ -489,10 +578,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_inert_vec 
         )
 
-        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_inert_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)
@@ -536,7 +625,7 @@ class AbundanceModel(eqx.Module):
         return sol_t.ys
 
     @eqx.filter_jit
-    def get_a(self, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, me=const.me): 
+    def get_a(self, rho_g_vec, rho_nu_vec, rho_inert_vec, P_inert_vec, me=const.me): 
         """ 
         Scale factor. 
 
@@ -547,9 +636,9 @@ class AbundanceModel(eqx.Module):
         rho_nu_vec : array
             Energy density of one species of neutrinos (assumed identical for 
             all species). 
-        rho_NP_vec : array
+        rho_inert_vec : array
             Energy density of all new physics fluids. 
-        P_NP_vec : array
+        P_inert_vec : array
             Pressure of all new physics fluids. 
         me : float, optional
             Electron mass in MeV.  Defaults to `const.me`.
@@ -568,10 +657,10 @@ class AbundanceModel(eqx.Module):
         T_g_vec  = thermo.T_g(rho_g_vec)
 
         rho_tot_vec = (
-            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_NP_vec 
+            rho_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * rho_nu_vec + rho_inert_vec 
         )  
 
-        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_NP_vec
+        P_tot_vec = p_EM_std_v(T_g_vec, me=me, QED=self.QED) + 3 * (rho_nu_vec/3) + P_inert_vec
 
         # Sort by log(rho_tot) to handle non-monotonic energy density evolution
         # (e.g., in reheating scenarios)

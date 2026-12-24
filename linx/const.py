@@ -2,7 +2,7 @@ import jax
 import jax.numpy as jnp
 jax.config.update("jax_enable_x64", True) # need this to enable float64
 
-from linx.special_funcs import zeta_3 
+from linx.utils.special_funcs import zeta_3 
 
 ############################
 #    Conversion Factors    #
