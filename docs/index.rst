@@ -17,6 +17,8 @@ LINX is pip installable!  In a clean conda environment, run
 
 For installing from source, or with the pinned dependency versions that give faster runtimes, please visit our `GitHub <https://github.com/cgiovanetti/LINX>`_.
 
+For batches of points, and on a GPU, ``pip install linx-bbn[modax]`` adds the solver of **modax_solver**, used as ``BackgroundModel(solver='modax')`` and ``AbundanceModel(solver='modax')``.
+
 Module Structure
 ----------------
 The high-level organization of LINX is as follows:
@@ -47,6 +49,7 @@ Documentation
 
    abundances
    background
+   modax_solver
    nuclear
    reactions
    special_funcs

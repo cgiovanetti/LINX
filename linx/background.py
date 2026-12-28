@@ -10,6 +10,7 @@ from diffrax import diffeqsolve, ODETerm, Tsit5, PIDController, SaveAt, Event, R
 
 import linx.thermo as thermo
 import linx.const as const 
+from linx.modax_solver import ModaxBackground
 
 rho_massless_BE_v = vmap(
     thermo.rho_massless_BE, in_axes=(0, None, None)
@@ -50,8 +51,9 @@ class BackgroundModel(eqx.Module):
         Relative tolerance of the background solver. Default is `1e-8`.
     atol : float, optional
         Absolute tolerance of the background solver. Default is `1e-10`.
-    solver : Diffrax ODE solver, optional
+    solver : Diffrax ODE solver or 'modax', optional
         The Diffrax ODE solver to use. Default is the Tsitouras' 5/4 solver.    
+        'modax' compiles the equations into one kernel (see `__init__`).
     throw : bool, optional
         Whether to raise exceptions on solver failure. Default is `True`.
         Set to `False` for parameter scans where some combinations may fail.
@@ -73,6 +75,7 @@ class BackgroundModel(eqx.Module):
     throw : bool
     adjoint : type = eqx.field(static=True)
     QED : str
+    modax_background : ModaxBackground = eqx.field(static=True)
 
     def __init__(self, decoupled=False, use_FD=True, collision_me=True, LO=True, NLO = True, throw=True, max_steps=512, n_out=512, adjoint=RecursiveCheckpointAdjoint, rtol=1e-8, atol=1e-10, solver=Tsit5(), QED='tables'):
 
@@ -105,6 +108,11 @@ class BackgroundModel(eqx.Module):
         solver : Diffrax ODE solver, optional
             The Diffrax ODE solver to use. A stiff solver is recommended. 
             Default is the Tsitouras' 5/4 solver. 
+            'modax' compiles the equations into one kernel that integrates a
+            whole `jax.vmap` in a single launch, far faster on a GPU and on a
+            CPU. It needs `pip install linx-bbn[modax]`, returns values
+            log-spaced in the EM temperature instead of time, and NaN where it
+            runs out of steps whatever `throw` is.
         throw : bool, optional
             If True, raise exceptions on solver failure. Default is True.
             Set to False for parameter scans where some combinations may fail.
@@ -136,6 +144,7 @@ class BackgroundModel(eqx.Module):
         self.throw = throw
         self.adjoint = adjoint
         self.QED = QED
+        self.modax_background = ModaxBackground() if solver == 'modax' else None
 
     @eqx.filter_jit
     def __call__(
@@ -211,26 +220,36 @@ class BackgroundModel(eqx.Module):
         # initial g_* is 10.75
         t0 = (1.5/T_start * 10.75**(-1./4))**2
         
-        def T_EM_check(t, y, args, **kwargs): 
-            return y[1] < T_end
+        if solver == 'modax':
+            if self.modax_background is None:
+                raise ValueError("pass solver='modax' to BackgroundModel(...), not to its call")
+            lna_vec, t_vec, T_EM_vec, T_nu_vec = self.modax_background(
+                rho_extra_init, T_start, T_end, t0, self.n_out, me,
+                dict(LO=self.LO, NLO=self.NLO, QED=self.QED),
+                dict(decoupled=self.decoupled, use_FD=self.use_FD, collision_me=self.collision_me),
+                rtol, atol, self.max_steps
+            )
+        else:
+            def T_EM_check(t, y, args, **kwargs): 
+                return y[1] < T_end
             
-        sol = diffeqsolve(
-            ODETerm(self.dY), solver, args=(lna_init, rho_extra_init, me),
-            t0 = t0, t1=jnp.inf, dt0=None, y0=Y0, 
-            saveat=SaveAt(t0=True, t1=True, dense=True), event=Event(T_EM_check),
-            stepsize_controller=PIDController(
-                rtol=rtol, atol=atol
-            ), 
-            max_steps=self.max_steps,
-            throw=self.throw,
-            adjoint=self.adjoint()
-        )
+            sol = diffeqsolve(
+                ODETerm(self.dY), solver, args=(lna_init, rho_extra_init, me),
+                t0 = t0, t1=jnp.inf, dt0=None, y0=Y0, 
+                saveat=SaveAt(t0=True, t1=True, dense=True), event=Event(T_EM_check),
+                stepsize_controller=PIDController(
+                    rtol=rtol, atol=atol
+                ), 
+                max_steps=self.max_steps,
+                throw=self.throw,
+                adjoint=self.adjoint()
+            )
 
-        t_vec = jnp.exp(jnp.linspace(
-            jnp.log(sol.ts[0]), jnp.log(sol.ts[-1]), self.n_out
-            ))
-        t_vec = t_vec.at[0].set(sol.ts[0]).at[-1].set(sol.ts[-1])
-        lna_vec, T_EM_vec, T_nu_vec = jax.vmap(sol.evaluate)(t_vec)
+            t_vec = jnp.exp(jnp.linspace(
+                jnp.log(sol.ts[0]), jnp.log(sol.ts[-1]), self.n_out
+                ))
+            t_vec = t_vec.at[0].set(sol.ts[0]).at[-1].set(sol.ts[-1])
+            lna_vec, T_EM_vec, T_nu_vec = jax.vmap(sol.evaluate)(t_vec)
 
         a_vec = jnp.exp(lna_vec)
         rho_g_vec = rho_massless_BE_v(T_EM_vec, 0., 2)
