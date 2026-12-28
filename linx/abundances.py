@@ -14,6 +14,7 @@ from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
 from linx.root_finder import chord_root_finder
+from linx.modax_solver import ModaxNetwork
 
 class AbundanceModel(eqx.Module):
     """
@@ -47,9 +48,10 @@ class AbundanceModel(eqx.Module):
         Relative tolerance of the abundance solver. Default is `1e-6`.
     atol : float, optional
         Absolute tolerance of the abundance solver. Default is `1e-9`.
-    solver : Diffrax ODE solver, optional
+    solver : Diffrax ODE solver or 'modax', optional
         The Diffrax ODE solver for the abundances. A stiff solver is
         recommended. Default is Kvaerno3(root_finder=chord_root_finder()).
+        'modax' compiles the network into one kernel (see `__init__`).
     max_steps : int, optional
         Maximum number of steps taken by the abundance solver. Default is
         `4096`. 
@@ -105,6 +107,7 @@ class AbundanceModel(eqx.Module):
     ta_max_steps : int
     ta_solver : "diffrax.AbstractSolver"
     QED : str
+    modax_network : ModaxNetwork = eqx.field(static=True)
 
     def __init__(
         self, nuclear_net='key_recommended', weak_rates=wr.WeakRates(), throw=True, adjoint=RecursiveCheckpointAdjoint,
@@ -143,9 +146,15 @@ class AbundanceModel(eqx.Module):
             Relative tolerance of the abundance solver. Default is `1e-6`.
         atol : float, optional
             Absolute tolerance of the abundance solver. Default is `1e-9`.
-        solver : Diffrax ODE solver, optional
+        solver : Diffrax ODE solver or 'modax', optional
             The Diffrax ODE solver for the abundances. A stiff solver is
             recommended. Default is the 3rd order Kvaerno solver.
+            'modax' compiles the network into one kernel that integrates a
+            whole `jax.vmap` in a single launch, far faster on a GPU and on a
+            CPU. It needs `pip install linx-bbn[modax]` and tabulated nuclear
+            rates, calculates the weak rates without `sampling_nTOp`, returns
+            NaN where it runs out of steps whatever `throw` is, and has no
+            `save_history`.
         max_steps : int, optional
             Maximum number of steps taken by the abundance solver. Default is
             `4096`. 
@@ -206,6 +215,7 @@ class AbundanceModel(eqx.Module):
         if QED not in ('tables', 'analytic'):
             raise ValueError(f"QED must be 'tables' or 'analytic', got {QED!r}")
         self.QED = QED
+        self.modax_network = ModaxNetwork(nuclear_net) if solver == 'modax' else None
 
         self.species_dict = {
             0:'n', 1:'p', 2:'d', 3:'t', 4:'He3', 5:'a', 6:'Li7', 7:'Be7', 
@@ -402,11 +412,18 @@ class AbundanceModel(eqx.Module):
         # Weak Rates                     #
         ##################################
 
-        T_interval_nTOp, nTOp_frwrd, nTOp_bkwrd = self.weak_rates(
-            jnp.array([T_g_vec, T_nu_vec]), 
-            T_start=T_start, T_end=T_end, sampling_nTOp=sampling_nTOp,
-            me=me, xi_nu=xi_nu
-        )
+        T_vec_ref = jnp.array([T_g_vec, T_nu_vec])
+        if solver == 'modax':
+            # Only the first is needed, the solver takes its own
+            nTOp_frwrd, nTOp_bkwrd = self.weak_rates.nTOp_rates(
+                jnp.array([T_start]), T_vec_ref, me, xi_nu
+            )
+        else:
+            T_interval_nTOp, nTOp_frwrd, nTOp_bkwrd = self.weak_rates(
+                T_vec_ref,
+                T_start=T_start, T_end=T_end, sampling_nTOp=sampling_nTOp,
+                me=me, xi_nu=xi_nu
+            )
 
         ##################################
         # Initialization of Abundances   #
@@ -429,6 +446,17 @@ class AbundanceModel(eqx.Module):
             Y_others_i = Y_YNSE[2:self.nuclear_net.max_i_species]
 
             Y_i = (Yn_i, Yp_i) + tuple(Y_others_i)
+
+        if solver == 'modax':
+            if self.modax_network is None:
+                raise ValueError("pass solver='modax' to AbundanceModel(...), not to its call")
+            if save_history:
+                raise ValueError("solver='modax' has no save_history")
+            return self.modax_network(
+                self.weak_rates, T_vec_ref, jnp.log(t_vec), jnp.log(a_vec), log_T_g_vec,
+                T_start, t_start, t_end, Y_i, eta_fac, tau_n_fac, nuclear_rates_q,
+                me, xi_nu, rtol, atol, max_steps
+            )
 
         if save_history: 
             saveat = SaveAt(dense=True) 

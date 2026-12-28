@@ -31,6 +31,12 @@ python -m pip install --no-deps interpax==0.3.1
 ```
 You can also make an editable pip install by cloning the repo and running `pip install -e .` once inside the repo.
 
+For batches of points, and on a GPU, `pip install linx-bbn[modax]` adds a second solver, which compiles the ODEs into kernels that integrate a whole `jax.vmap` at once:
+```
+BackgroundModel(solver='modax'), AbundanceModel('key_PRIMAT_2023', solver='modax')
+```
+It runs on an NVIDIA GPU, or on CPU cores after `export MODAX_TARGET=cpu`.
+
 Finally, `requirements-other.txt` provides all auxiliary packages needed to run all notebooks and analyses in this repo.
 
 ## Repository structure
