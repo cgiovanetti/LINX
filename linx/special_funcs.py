@@ -60,8 +60,8 @@ def Bernoulli(n, x):
 
     binom_ary = jnp.array([float(math.comb(n, i)) for i in range(n+1)])
 
-    return lax.fori_loop(
-       0, n+1, lambda i, val: val+bernoulli_ary[i] * binom_ary[i] * x**(n-i), 0
+    return jnp.sum(jax.vmap(
+        lambda i: bernoulli_ary[i] * binom_ary[i] * x**(n-i))(np.arange(n+1)), axis=0
     )
 
 def gamma(x):
