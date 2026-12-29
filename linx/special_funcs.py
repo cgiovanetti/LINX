@@ -103,7 +103,7 @@ def gamma(x):
 
         z = x
         z_fill = z - 1
-        denom = z_fill + jnp.arange(1, len(p_vals))
+        denom = z_fill + np.arange(1, len(p_vals))
         x_fill = p_vals[0] + jnp.sum(p_vals[1:] / denom)
         t = z_fill + g + 0.5
 
@@ -190,11 +190,11 @@ def _Li_series(n, z):
         zeta_series_term = jnp.sum(
             zeta_ary * jnp.concatenate(
                 (jnp.array([1., jnp.log(z+0j)]), 
-                jnp.log(z+0j)**jnp.arange(2, L))
+                jnp.log(z+0j)**np.arange(2, L))
             ) / factorial_ary
         )
 
-        H_n_m_1 = jnp.sum(1. / jnp.arange(1, n))
+        H_n_m_1 = jnp.sum(1. / np.arange(1, n))
         harmonic_term = jnp.where(
             jnp.isclose(z - 1., 0), 0., 
             jnp.log(z+0j)**(n-1) / factorial_ary[n-1] * (
@@ -304,9 +304,9 @@ def K0(z):
 
         # n = 30 sufficient for abstol ~ 1e-12 and reltol ~ 1e-8
         len_ary = 31
-        int_ary = jnp.arange(1., len_ary )
+        int_ary = np.arange(1., len_ary )
 
-        harmonic_ary = jnp.cumsum(1. / jnp.arange(1, 31))
+        harmonic_ary = np.cumsum(1. / np.arange(1, 31))
 
         return -(jnp.log(z/2.) + euler_gamma) * i0(jnp.where(z < 600., z, 600.)) + jnp.sum(
             harmonic_ary * (z/2.)**(2.*int_ary) / factorial_ary[1:len_ary]**2.
@@ -316,9 +316,9 @@ def K0(z):
 
         # n = 10 sufficient for abstol ~ 1e-12 and reltol ~ 1e-8
 
-        int_ary = jnp.arange(1., 11)
+        int_ary = np.arange(1., 11)
 
-        prod_term = jnp.cumprod(-(2.*int_ary - 1.) / (2.*int_ary) * (2.*int_ary - 1.)**2.) 
+        prod_term = np.cumprod(-(2.*int_ary - 1.) / (2.*int_ary) * (2.*int_ary - 1.)**2.) 
 
         res = 1. / 2. / z / i0(jnp.where(z < 600., z, 600.)) * (1. + jnp.sum((-1)**int_ary * prod_term / (2.*z)**(2.*int_ary)))
 
