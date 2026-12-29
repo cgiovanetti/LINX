@@ -368,3 +368,16 @@ def K2(z):
     """
 
     return K0(z) + 2 / z * K1(z)
+
+def series_sum(term, N_series_terms):
+    """
+    Sum of term(i) for i = 1 .. N_series_terms - 1, as one vectorized sum.
+    
+    Parameters
+    ----------
+    term : callable
+        Function to be summed
+    N_series_terms : int
+        Static array size over which to sum
+    """
+    return jnp.sum(jax.vmap(term)(np.arange(1, N_series_terms)), axis=0)
