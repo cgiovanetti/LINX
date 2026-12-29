@@ -210,7 +210,7 @@ def _Li_series(n, z):
     
     def _Li_z_large(z):
 
-        recip_Li = lax.fori_loop(1, L, lambda j,val: val + (1/z)**j / j**n, 0)
+        recip_Li = jnp.sum(jax.vmap(lambda j: (1/z)**j / j**n)(np.arange(1, L)), axis=0)
 
         B_n = Bernoulli(n, jnp.log(z+0j)/(2 * jnp.pi * 1j))
  
