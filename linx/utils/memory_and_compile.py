@@ -8,7 +8,7 @@ import sys
 
 def disable_fusion_autotuner():
     """
-    BackgroundModel compile typically runs for many minutes. Fixes with 
+    BackgroundModel compile stalls on GPU. Fix with 
     --xla_gpu_experimental_enable_fusion_autotuner=false.  Takes effect only 
     if no JAX computation has run in this process before linx is imported. Skipped 
     on jaxlib < 0.8.1.
