@@ -176,7 +176,7 @@ def _Li_series(n, z):
     """
     def _Li_z_small(z): 
     
-        return lax.fori_loop(1, L, lambda j,val: val + z**j / j**n, 0)
+        return jnp.sum(jax.vmap(lambda j: z**j / j**n)(np.arange(1, L)), axis=0)
 
     def _Li_z_intermed(z): 
 
