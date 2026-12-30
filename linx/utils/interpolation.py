@@ -7,8 +7,8 @@ SEARCHSORTED_METHOD = "compare_all"
 def interp(x, xp, fp, left=None, right=None):
     """
     jnp.interp(x, xp, fp, left, right) of jax but locating x with
-    jnp.searchsorted(method=SEARCHSORTED_METHOD).  Pending
-    https://github.com/jax-ml/jax/pull/27701.
+    jnp.searchsorted(method=SEARCHSORTED_METHOD) on GPU.  CPU unchanged.
+    Pending https://github.com/jax-ml/jax/pull/27701.
 
     Parameters
     ----------
@@ -29,6 +29,34 @@ def interp(x, xp, fp, left=None, right=None):
         Interpolated values, with the shape of x.
     """
     x, xp, fp = jnp.asarray(x), jnp.asarray(xp), jnp.asarray(fp)
+    return lax.platform_dependent(
+        x, xp, fp,
+        cpu=lambda x, xp, fp: jnp.interp(x, xp, fp, left, right),
+        default=lambda x, xp, fp: _interp_searchsorted(x, xp, fp, left, right),
+    )
+
+def _interp_searchsorted(x, xp, fp, left, right):
+    """
+    GPU-side interpolation, uses jnp.searchsorted(method=SEARCHSORTED_METHOD)
+
+    Parameters
+    ----------
+    x : array
+        Query points.
+    xp : array
+        Increasing grid.
+    fp : array
+        Function values on xp.
+    left : float or None
+        Value for x < xp[0]; None means fp[0].
+    right : float or None
+        Value for x > xp[-1]; None means fp[-1].
+
+    Returns
+    -------
+    array
+        Interpolated values, with the shape of x.
+    """
     dtype = jnp.result_type(x, xp, float)
     x, xp = x.astype(dtype), xp.astype(dtype)
     fp = fp.astype(jnp.result_type(fp, float))
