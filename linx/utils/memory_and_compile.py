@@ -3,7 +3,12 @@ from importlib.metadata import version as _version
 
 import ctypes
 import gc
+import inspect
 import sys
+import functools
+
+import jax
+import jax.numpy as jnp
 
 
 def disable_fusion_autotuner():
@@ -40,3 +45,35 @@ def release_unused_memory():
             ctypes.CDLL("libc.so.6").malloc_trim(0)
         except OSError:
             pass
+
+
+def cast_floats(fn):
+    """
+    Cast float arguments of a jitted method to arrays, so that new values do not
+    trigger recompilation. Must be applied outside of `eqx.filter_jit`, hence 
+    this wrapper.
+
+    Parameters
+    ----------
+    fn : callable
+        Method whose arguments are to be cast
+
+    Returns
+    -------
+    callable
+        The same method, with float arguments wrapped in jnp.array
+
+    """
+    def cast(x):
+        return jnp.asarray(x, dtype=float) if isinstance(x, (float, jax.Array)) else x
+
+    signature = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.arguments = {k: cast(v) for k, v in bound.arguments.items()}
+        # Stop f() and f(x) from compiling separately
+        bound.apply_defaults()
+        return fn(*bound.args, **bound.kwargs)
+    return wrapper

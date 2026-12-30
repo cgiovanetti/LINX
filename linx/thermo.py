@@ -11,7 +11,7 @@ from jax import grad, vmap
 import interpax
 
 import linx.const as const 
-from linx.special_funcs import Li, K1, K2, series_sum
+from linx.utils.special_funcs import Li, K1, K2, series_sum
 from linx.P_QED import explicit_P2, explicit_P3, dPdTQED_2,dPdTQED_3
 from linx.utils.interpolation import interp
 

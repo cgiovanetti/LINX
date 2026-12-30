@@ -78,7 +78,7 @@ class NuclearRates(eqx.Module):
         max_i_species : int
             Number of nuclear species to consider. 
         """
- 
+
         self.interp_type = interp_type
         self.max_i_species = max_i_species
 
