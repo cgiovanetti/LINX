@@ -60,8 +60,8 @@ def Bernoulli(n, x):
 
     binom_ary = jnp.array([float(math.comb(n, i)) for i in range(n+1)])
 
-    return lax.fori_loop(
-       0, n+1, lambda i, val: val+bernoulli_ary[i] * binom_ary[i] * x**(n-i), 0
+    return jnp.sum(jax.vmap(
+        lambda i: bernoulli_ary[i] * binom_ary[i] * x**(n-i))(np.arange(n+1)), axis=0
     )
 
 def gamma(x):
@@ -103,7 +103,7 @@ def gamma(x):
 
         z = x
         z_fill = z - 1
-        denom = z_fill + jnp.arange(1, len(p_vals))
+        denom = z_fill + np.arange(1, len(p_vals))
         x_fill = p_vals[0] + jnp.sum(p_vals[1:] / denom)
         t = z_fill + g + 0.5
 
@@ -176,7 +176,7 @@ def _Li_series(n, z):
     """
     def _Li_z_small(z): 
     
-        return lax.fori_loop(1, L, lambda j,val: val + z**j / j**n, 0)
+        return jnp.sum(jax.vmap(lambda j: z**j / j**n)(np.arange(1, L)), axis=0)
 
     def _Li_z_intermed(z): 
 
@@ -190,11 +190,11 @@ def _Li_series(n, z):
         zeta_series_term = jnp.sum(
             zeta_ary * jnp.concatenate(
                 (jnp.array([1., jnp.log(z+0j)]), 
-                jnp.log(z+0j)**jnp.arange(2, L))
+                jnp.log(z+0j)**np.arange(2, L))
             ) / factorial_ary
         )
 
-        H_n_m_1 = jnp.sum(1. / jnp.arange(1, n))
+        H_n_m_1 = jnp.sum(1. / np.arange(1, n))
         harmonic_term = jnp.where(
             jnp.isclose(z - 1., 0), 0., 
             jnp.log(z+0j)**(n-1) / factorial_ary[n-1] * (
@@ -210,7 +210,7 @@ def _Li_series(n, z):
     
     def _Li_z_large(z):
 
-        recip_Li = lax.fori_loop(1, L, lambda j,val: val + (1/z)**j / j**n, 0)
+        recip_Li = jnp.sum(jax.vmap(lambda j: (1/z)**j / j**n)(np.arange(1, L)), axis=0)
 
         B_n = Bernoulli(n, jnp.log(z+0j)/(2 * jnp.pi * 1j))
  
@@ -304,9 +304,9 @@ def K0(z):
 
         # n = 30 sufficient for abstol ~ 1e-12 and reltol ~ 1e-8
         len_ary = 31
-        int_ary = jnp.arange(1., len_ary )
+        int_ary = np.arange(1., len_ary )
 
-        harmonic_ary = jnp.cumsum(1. / jnp.arange(1, 31))
+        harmonic_ary = np.cumsum(1. / np.arange(1, 31))
 
         return -(jnp.log(z/2.) + euler_gamma) * i0(jnp.where(z < 600., z, 600.)) + jnp.sum(
             harmonic_ary * (z/2.)**(2.*int_ary) / factorial_ary[1:len_ary]**2.
@@ -316,9 +316,9 @@ def K0(z):
 
         # n = 10 sufficient for abstol ~ 1e-12 and reltol ~ 1e-8
 
-        int_ary = jnp.arange(1., 11)
+        int_ary = np.arange(1., 11)
 
-        prod_term = jnp.cumprod(-(2.*int_ary - 1.) / (2.*int_ary) * (2.*int_ary - 1.)**2.) 
+        prod_term = np.cumprod(-(2.*int_ary - 1.) / (2.*int_ary) * (2.*int_ary - 1.)**2.) 
 
         res = 1. / 2. / z / i0(jnp.where(z < 600., z, 600.)) * (1. + jnp.sum((-1)**int_ary * prod_term / (2.*z)**(2.*int_ary)))
 
@@ -368,3 +368,16 @@ def K2(z):
     """
 
     return K0(z) + 2 / z * K1(z)
+
+def series_sum(term, N_series_terms=20):
+    """
+    Sum of term(i) for i = 1 .. N_series_terms - 1, as one vectorized sum.
+    
+    Parameters
+    ----------
+    term : callable
+        Function to be summed
+    N_series_terms : int, optional
+        Static array size over which to sum.  Defaults to 20.
+    """
+    return jnp.sum(jax.vmap(term)(np.arange(1, N_series_terms)), axis=0)

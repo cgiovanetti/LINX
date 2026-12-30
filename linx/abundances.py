@@ -14,6 +14,7 @@ from linx.thermo import rho_EM_std_v, p_EM_std_v, nB
 from linx.special_funcs import zeta_3 
 from linx.tau_n_vary_me import tau_n_fac_vary_me
 from linx.root_finder import chord_root_finder
+from linx.utils.interpolation import interp
 
 class AbundanceModel(eqx.Module):
     """
@@ -662,7 +663,7 @@ class AbundanceModel(eqx.Module):
         
         log_t = jnp.log(t)
 
-        a = jnp.exp(jnp.interp(
+        a = jnp.exp(interp(
             log_t, log_t_vec_in, log_a_vec_in,
             left=log_a_vec_in[0], right=log_a_vec_in[-1]
         ))
@@ -673,7 +674,7 @@ class AbundanceModel(eqx.Module):
         # number density times amu. 
         rhoBBN = rho0BmaOvermB * const.MeV4_to_gcmm3/a**3 
 
-        T_t = jnp.exp(jnp.interp(
+        T_t = jnp.exp(interp(
             log_t, log_t_vec_in, log_T_g_vec_in, left=log_T_g_vec_in[0],right=log_T_g_vec_in[-1]
         ))
 
