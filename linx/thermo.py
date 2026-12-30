@@ -13,6 +13,7 @@ import interpax
 import linx.const as const 
 from linx.special_funcs import Li, K1, K2, series_sum
 from linx.P_QED import explicit_P2, explicit_P3, dPdTQED_2,dPdTQED_3
+from linx.utils.interpolation import interp
 
 ###########################################
 #                 Cosmology               #
@@ -1221,37 +1222,37 @@ def collision_terms_std(
     # CG: update to use interp1d
         def interp_fa1(f_tab): 
             index = 1
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa2(f_tab): 
             index = 2
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa3(f_tab): 
             index = 3
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa4(f_tab): 
             index = 4
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )       
 
         def interp_fs1(f_tab): 
             index = 5
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fs2(f_tab): 
             index = 6
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
@@ -1298,25 +1299,25 @@ def collision_terms_std(
 
         def interp_fn1(f_tab):
             index = 9
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn2(f_tab):
             index = 10
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn3(f_tab):
             index = 11
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn4(f_tab):
             index = 12
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
@@ -1358,36 +1359,36 @@ def collision_terms_std(
 
         def interp_fa1(f_tab): 
             index = 1
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa2(f_tab): 
             index = 2
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
         def interp_fa3(f_tab): 
             index = 3
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa4(f_tab): 
             index = 4
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fs1(f_tab): 
             index = 5
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fs2(f_tab): 
             index = 6
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index])
 
 
@@ -1432,25 +1433,25 @@ def collision_terms_std(
 
         def interp_fn1(f_tab):
             index = 9
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn2(f_tab):
             index = 10
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn3(f_tab):
             index = 11
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn4(f_tab):
             index = 12
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
