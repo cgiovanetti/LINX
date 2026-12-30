@@ -6,6 +6,8 @@ import numpy as np
 import jax.numpy as jnp
 import equinox as eqx
 
+from linx.utils.interpolation import interp
+
 file_dir = os.path.dirname(__file__)
 
 class Reaction(eqx.Module): 
@@ -202,7 +204,7 @@ class Reaction(eqx.Module):
                 rate_vec = self.mu_median_vec * jnp.exp(
                     p * self.log_expsigma_vec # builds rate_vec at every step--wasteful
                 )
-                return jnp.interp(
+                return interp(
                     T9, self.T9_vec, rate_vec, left=0., right=0.
                 )
 
@@ -212,7 +214,7 @@ class Reaction(eqx.Module):
                 log_rate_vec = (
                     self.log_mu_median_vec + p * self.log_expsigma_vec
                 )
-                return jnp.exp(jnp.interp(
+                return jnp.exp(interp(
                     jnp.log(T9), self.log_T9_vec, log_rate_vec,
                     left=0., right=0.
                 ))
@@ -269,9 +271,9 @@ class Reaction(eqx.Module):
 
         if self.T9_vec is not None:
             if self.interp_type == 'linear':
-                return jnp.interp(T9, self.T9_vec,table, left=0., right=0.)
+                return interp(T9, self.T9_vec,table, left=0., right=0.)
             elif self.interp_type == 'log':
-                return jnp.exp(jnp.interp(jnp.log(T9), self.log_T9_vec, table, left=0., right=0.))
+                return jnp.exp(interp(jnp.log(T9), self.log_T9_vec, table, left=0., right=0.))
         else:
             return self.frwrd_rate_param_func(T,table) # analytic
 

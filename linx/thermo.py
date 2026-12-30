@@ -11,8 +11,9 @@ from jax import grad, vmap
 import interpax
 
 import linx.const as const 
-from linx.special_funcs import Li, K1, K2
+from linx.special_funcs import Li, K1, K2, series_sum
 from linx.P_QED import explicit_P2, explicit_P3, dPdTQED_2,dPdTQED_3
+from linx.utils.interpolation import interp
 
 ###########################################
 #                 Cosmology               #
@@ -360,9 +361,8 @@ def rho_massive_BE(T, mu, m, g):
     float
         Units of MeV^4. 
     """
-    def res(i, val): 
-
-        return val + jnp.exp(i * mu / T) * (
+    def res(i): 
+        return jnp.exp(i * mu / T) * (
             (m / T)**3 / i * K1(i * m / T) 
             + 3 * (m / T)**2 / i**2 * K2(i * m / T)
         )
@@ -370,7 +370,7 @@ def rho_massive_BE(T, mu, m, g):
     return jnp.where(
         (T / m > rel_thres) | (T <= 0.), 
         rho_massless_BE(T, mu, g), 
-        g / (2 * jnp.pi**2) * T**4 * lax.fori_loop(1, N_series_terms, res, 0)
+        g / (2 * jnp.pi**2) * T**4 * series_sum(res,N_series_terms=N_series_terms)
     )
 
 def n_massive_BE(T, mu, m, g): 
@@ -396,14 +396,13 @@ def n_massive_BE(T, mu, m, g):
         Units of MeV^3. 
     """
 
-    def res(i, val): 
-
-        return val + jnp.exp(i * mu / T) * (m / T)**2 / i * K2(i * m / T)
+    def res(i): 
+        return jnp.exp(i * mu / T) * (m / T)**2 / i * K2(i * m / T)
 
     return jnp.where(
         (T / m > rel_thres) | (T <= 0.), 
         n_massless_BE(T, mu, g), 
-        g / (2 * jnp.pi**2) * T**3 * lax.fori_loop(1, N_series_terms, res, 0)
+        g / (2 * jnp.pi**2) * T**3 * series_sum(res,N_series_terms=N_series_terms)
     )
 
 
@@ -429,15 +428,13 @@ def p_massive_BE(T, mu, m, g):
     float
         Units of MeV^4. 
     """
-
-    def res(i, val): 
-
-        return val + jnp.exp(i * mu / T) * 3 * (m / T)**2 / i**2 * K2(i * m / T)
+    def res(i): 
+        return jnp.exp(i * mu / T) * 3 * (m / T)**2 / i**2 * K2(i * m / T)
 
     return jnp.where(
         (T / m > rel_thres) | (T <= 0.), 
         p_massless_BE(T, mu, g), 
-        g / (6 * jnp.pi**2) * T**4 * lax.fori_loop(1, N_series_terms, res, 0)
+        g / (6 * jnp.pi**2) * T**4 * series_sum(res,N_series_terms=N_series_terms)
     )
 
 def rho_massive_FD(T, mu, m, g):
@@ -463,9 +460,9 @@ def rho_massive_FD(T, mu, m, g):
         Units of MeV^4. 
     """ 
 
-    def res(i, val): 
+    def res(i): 
 
-        return val + (-1)**(i - 1) * jnp.exp(i * mu / T) * (
+        return (-1)**(i - 1) * jnp.exp(i * mu / T) * (
             (m / T)**3 / i * K1(i * m / T) 
             + 3 * (m / T)**2 / i**2 * K2(i * m / T)
         )
@@ -474,7 +471,7 @@ def rho_massive_FD(T, mu, m, g):
     return jnp.where(
         (T / m > rel_thres) | (T <= 0.), 
         rho_massless_FD(T, mu, g), 
-        g / (2 * jnp.pi**2) * T**4 * lax.fori_loop(1, N_series_terms, res, 0)
+        g / (2 * jnp.pi**2) * T**4 * series_sum(res,N_series_terms=N_series_terms)
     )
 
 def n_massive_FD(T, mu, m, g): 
@@ -500,16 +497,14 @@ def n_massive_FD(T, mu, m, g):
         Units of MeV^3. 
     """ 
 
-    def res(i, val): 
+    def res(i): 
 
-        return val + (
-            (-1)**(i - 1) * jnp.exp(i * mu / T) * (m / T)**2 / i * K2(i * m / T)
-        )
+        return (-1)**(i - 1) * jnp.exp(i * mu / T) * (m / T)**2 / i * K2(i * m / T)
 
     return jnp.where(
         (T / m > rel_thres) | (T <= 0.), 
         n_massless_FD(T, mu, g), 
-        g / (2 * jnp.pi**2) * T**3 * lax.fori_loop(1, N_series_terms, res, 0)
+        g / (2 * jnp.pi**2) * T**3 * series_sum(res, N_series_terms=N_series_terms)
     )
 
 def p_massive_FD(T, mu, m, g): 
@@ -535,17 +530,15 @@ def p_massive_FD(T, mu, m, g):
         Units of MeV^4. 
     """ 
 
-    def res(i, val): 
+    def res(i): 
 
-        return val + (
-            (-1)**(i - 1) * jnp.exp(i * mu / T) 
-            * 3 * (m / T)**2 / i**2 * K2(i * m / T)
-        )
+        return (-1)**(i - 1) * jnp.exp(i * mu / T) * 3 * (m / T)**2 / i**2 * K2(i * m / T)
+
 
     return jnp.where(
         (T / m > rel_thres) | (T <= 0.), 
         p_massless_FD(T, mu, g), 
-        g / (6 * jnp.pi**2) * T**4 * lax.fori_loop(1, N_series_terms, res, 0)
+        g / (6 * jnp.pi**2) * T**4 * series_sum(res, N_series_terms=N_series_terms)
     )
 
 def rho_massive_MB(T, mu, m, g): 
@@ -1229,37 +1222,37 @@ def collision_terms_std(
     # CG: update to use interp1d
         def interp_fa1(f_tab): 
             index = 1
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa2(f_tab): 
             index = 2
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa3(f_tab): 
             index = 3
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa4(f_tab): 
             index = 4
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )       
 
         def interp_fs1(f_tab): 
             index = 5
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fs2(f_tab): 
             index = 6
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
@@ -1306,25 +1299,25 @@ def collision_terms_std(
 
         def interp_fn1(f_tab):
             index = 9
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn2(f_tab):
             index = 10
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn3(f_tab):
             index = 11
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn4(f_tab):
             index = 12
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
@@ -1366,36 +1359,36 @@ def collision_terms_std(
 
         def interp_fa1(f_tab): 
             index = 1
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa2(f_tab): 
             index = 2
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
         def interp_fa3(f_tab): 
             index = 3
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fa4(f_tab): 
             index = 4
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fs1(f_tab): 
             index = 5
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fs2(f_tab): 
             index = 6
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index])
 
 
@@ -1440,25 +1433,25 @@ def collision_terms_std(
 
         def interp_fn1(f_tab):
             index = 9
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn2(f_tab):
             index = 10
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn3(f_tab):
             index = 11
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 
         def interp_fn4(f_tab):
             index = 12
-            return jnp.interp(
+            return interp(
                 me/T_1, f_tab[:,0], f_tab[:,index], left=f_tab[0,index], right=f_tab[-1,index]
             )
 

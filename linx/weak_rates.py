@@ -22,6 +22,7 @@ file_dir = os.path.dirname(__file__)
 
 # Particle masses
 from linx.const import mn, mp
+from linx.utils.interpolation import interp
 Q = mn - mp # Mass difference between neutrons and protons
 
 class WeakRates(eqx.Module): 
@@ -245,14 +246,14 @@ class WeakRates(eqx.Module):
             # residual xi_nu dependence of these sub-percent
             # corrections is neglected.
             thermal_rates = jnp.array([
-                jnp.interp(
+                interp(
                     Tg, 
                     const.kB * self.T_nTOp_thermal_interval, 
                     self.L_nTOpCCRTh_res,
                     left=self.L_nTOpCCRTh_res[0],
                     right=self.L_nTOpCCRTh_res[-1]
                 ),
-                jnp.interp(
+                interp(
                     Tg, 
                     const.kB * self.T_pTOn_thermal_interval, 
                     self.L_pTOnCCRTh_res,
